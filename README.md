@@ -1,0 +1,64 @@
+# Aplicacion IA Tiendanube
+
+Aplicacion local de orquestacion de agentes para trabajar con Tiendanube, SEO,
+rendimiento, Figma, Google Search Console y reportes. El proyecto no publica una
+API en Internet y no sincroniza credenciales entre dispositivos.
+
+## Politica local
+
+- La API escucha exclusivamente en `127.0.0.1` desde la computadora anfitriona.
+- PostgreSQL y Redis solo existen en una red interna de Docker.
+- `.env.local`, datos, artefactos y credenciales estan excluidos de Git.
+- Los secretos se cifran con AES-256-GCM y se ligan a la conexion local.
+- La exportacion de configuracion omite secretos y exige reconectar en otro equipo.
+- Ninguna accion publica una tienda Tiendanube automaticamente.
+
+## Requisitos
+
+- Docker con Docker Compose.
+- Node.js 24 o posterior.
+- pnpm 9.
+
+## Inicio local
+
+```bash
+pnpm install
+pnpm local:init
+pnpm dev:up
+```
+
+Estado basico:
+
+```bash
+curl http://127.0.0.1:4310/health
+```
+
+Las rutas `/v1/*` requieren el encabezado `x-local-session-token` con el valor
+generado en `.env.local`. La interfaz de escritorio lo recibira por IPC y no lo
+guardara en almacenamiento web.
+
+Para detener el entorno:
+
+```bash
+pnpm dev:down
+```
+
+## Servicios
+
+- `api`: configuracion, conexiones, catalogo, tareas y exportacion segura.
+- `worker`: procesa trabajos en segundo plano con timeout predeterminado de 10 minutos.
+- `db`: PostgreSQL para estado persistente local.
+- `redis`: cola y coordinacion temporal.
+
+Solo `api` publica un puerto, enlazado a `127.0.0.1:4310`. La red de Docker se
+marca como interna, por lo que los contenedores no tienen una ruta directa hacia
+Internet. Los conectores que necesiten Internet se habilitaran de forma explicita
+y con permisos por herramienta en una fase posterior.
+
+## Estado del producto
+
+Este primer hito implementa la infraestructura local, el catalogo de conectores y
+agentes, almacenamiento cifrado de secretos, exportacion sin credenciales y cola
+de tareas. Los adaptadores OAuth/API de Tiendanube, Search Console, Figma,
+Ubersuggest y proveedores de IA todavia no ejecutan operaciones externas.
+

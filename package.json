@@ -1,0 +1,16 @@
+{
+  "name": "aplicacion-ia-tiendanube",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "build": "pnpm --filter @app/backend build",
+    "check": "pnpm --filter @app/backend check",
+    "test": "pnpm --filter @app/backend test",
+    "local:init": "node scripts/init-local-env.mjs",
+    "dev:up": "docker compose --env-file .env.local up --build",
+    "dev:down": "docker compose --env-file .env.local down",
+    "dev:logs": "docker compose --env-file .env.local logs -f api worker"
+  }
+}
+

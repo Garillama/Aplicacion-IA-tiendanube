@@ -1,0 +1,84 @@
+name: aplicacion-ia-tiendanube
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: local_app
+      POSTGRES_USER: local_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ejecuta pnpm local:init}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U local_app -d local_app"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [internal]
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [internal]
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    command: ["node", "apps/backend/dist/server.js"]
+    env_file: .env.local
+    environment:
+      API_HOST: 0.0.0.0
+      DATABASE_URL: postgresql://local_app:${POSTGRES_PASSWORD}@db:5432/local_app
+      REDIS_URL: redis://redis:6379
+      ARTIFACTS_DIR: /data/artifacts
+    ports:
+      - "127.0.0.1:${API_PORT:-4310}:4310"
+    volumes:
+      - artifacts_data:/data/artifacts
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [internal]
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    command: ["node", "apps/backend/dist/worker.js"]
+    env_file: .env.local
+    environment:
+      DATABASE_URL: postgresql://local_app:${POSTGRES_PASSWORD}@db:5432/local_app
+      REDIS_URL: redis://redis:6379
+      ARTIFACTS_DIR: /data/artifacts
+    volumes:
+      - artifacts_data:/data/artifacts
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [internal]
+
+networks:
+  internal:
+    internal: true
+
+volumes:
+  postgres_data:
+  redis_data:
+  artifacts_data:
+
