@@ -47,7 +47,7 @@
 ## Cierre
 
 - [x] Actualizar evidencia y `docs/STATUS.md`.
-- [ ] Commit y push a `origin/main`.
+- [x] Commit y push a `origin/main` (`0d7cc98`).
 
 ## Evidencia
 

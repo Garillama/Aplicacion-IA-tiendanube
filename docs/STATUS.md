@@ -10,8 +10,8 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `003-git-worktree-isolation`.
-- Estado: implementacion y QA del hito 003 aprobados; cierre Git en curso.
+- Hito activo: siguiente recomendado `005-orchestration-and-providers`, pendiente de especificar.
+- Estado: hito 003 completo y publicado.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 4 pruebas, build y smoke del hito 002 aprobados.
   La raiz de proyectos esta montada read-only, la inspeccion no modifica Git,
@@ -19,10 +19,10 @@ dispositivo debe volver a conectar sus cuentas.
 - Ultimo punto verificado: 8 pruebas, build, Compose y smoke aprobados; espejo y
   worktree privados no modifican la fuente, el hash invalida cambios posteriores,
   push/reintento funcionan contra remoto temporal y no quedan residuos.
-- Tarea activa: registrar evidencia, commit y push del hito 003.
-- Siguiente accion exacta: auditoria final de diff/secretos, commit y push.
+- Tarea activa: definir el nucleo de orquestacion y adaptadores de proveedores de IA.
+- Siguiente accion exacta: especificar contratos de modelo, herramientas, DAG, limites y supervision antes de conectar un proveedor real.
 - Bloqueos: ninguno.
-- Ultimo commit remoto: `b30bab5`.
+- Ultimo commit funcional remoto: `0d7cc98`.
 
 ## Hoja de ruta
 
