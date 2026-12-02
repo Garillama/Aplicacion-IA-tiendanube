@@ -41,8 +41,8 @@
 ## Cierre
 
 - [x] Actualizar evidencia en este archivo y `docs/STATUS.md`.
-- [ ] Crear commit de cierre.
-- [ ] Hacer push a `origin/main`.
+- [x] Crear commit de cierre (`cd60ebd`).
+- [x] Hacer push a `origin/main`.
 
 ## Evidencia
 

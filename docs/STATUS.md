@@ -10,16 +10,16 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `001-local-first-foundation`.
-- Estado: implementacion y QA aprobados; cierre Git en curso.
+- Hito activo: `002-project-workspaces`.
+- Estado: hito 001 completo; especificacion del hito 002 en preparacion.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: check, prueba unitaria, build, Compose y smoke test
+- Ultimo punto verificado: hito 001 publicado; check, prueba unitaria, build, Compose y smoke test
   completo aprobados. Solo la API publica `127.0.0.1:4310`; DB, Redis y worker
   no publican puertos. El escaneo de archivos versionados no encontro secretos.
-- Tarea activa: registrar cierre, commit y push del hito 001.
-- Siguiente accion exacta: revisar diff final, crear commit y hacer push a `origin/main`.
+- Tarea activa: especificar registro de proyectos locales y observacion segura de Git.
+- Siguiente accion exacta: aprobar la especificacion 002 y comenzar por la migracion de proyectos.
 - Bloqueos: ninguno.
-- Ultimo commit remoto: `dd4e5a4`.
+- Ultimo commit remoto: `cd60ebd`.
 
 ## Hoja de ruta
 
@@ -38,17 +38,17 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Tareas con timeout predeterminado de 10 minutos.
 - [x] Exportacion de configuracion sin credenciales.
 - [x] Compilacion, pruebas y smoke test en Docker.
-- [~] Commit y push de cierre.
+- [x] Commit y push de cierre (`cd60ebd`).
 
-### 002 — Interfaz de escritorio
+### 002 — Proyectos locales y estado Git
 
-- [ ] Shell Tauri + React + TypeScript.
-- [ ] Selector de proyectos y tiendas.
-- [ ] Workspace de tareas/chat.
-- [ ] Panel de agentes, eventos, permisos y conexiones.
-- [ ] Diff, aprobacion y reportes.
+- [ ] Registro de proyectos locales con rutas por dispositivo.
+- [ ] Validacion de repositorios y remotos Git.
+- [ ] Estado, rama y cambios sin mutar el repositorio.
+- [ ] Exportacion sin rutas personales.
+- [ ] Pruebas con repositorios temporales.
 
-### 003 — Proyectos, Git y aislamiento
+### 003 — Git, worktrees y aislamiento
 
 - [ ] Registro de proyectos locales.
 - [ ] Inspeccion de estado Git sin alterar cambios ajenos.
@@ -116,6 +116,14 @@ dispositivo debe volver a conectar sus cuentas.
 - [ ] Exportar/importar configuracion no sensible.
 - [ ] Copias de seguridad locales cifradas opcionales.
 - [ ] Procedimiento documentado de reconexion completa.
+
+### 011 — Interfaz de escritorio
+
+- [ ] Shell Tauri + React + TypeScript.
+- [ ] Selector de proyectos y tiendas.
+- [ ] Workspace de tareas/chat.
+- [ ] Panel de agentes, eventos, permisos y conexiones.
+- [ ] Diff, aprobacion y reportes.
 
 ## Decisiones vigentes
 
