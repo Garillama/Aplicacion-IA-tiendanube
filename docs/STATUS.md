@@ -10,16 +10,16 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: siguiente `003-git-worktree-isolation`, pendiente de especificar.
-- Estado: hito 002 completo y publicado.
+- Hito activo: `003-git-worktree-isolation`.
+- Estado: especificacion aprobada; implementacion pendiente.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 4 pruebas, build y smoke del hito 002 aprobados.
   La raiz de proyectos esta montada read-only, la inspeccion no modifica Git,
   la exportacion omite rutas y no quedan registros temporales ni secretos.
-- Tarea activa: preparar especificacion SDD de ramas, worktrees y aislamiento.
-- Siguiente accion exacta: definir permisos, ciclo de vida y reversion del hito 003 antes de implementarlo.
+- Tarea activa: crear persistencia y `WorkspaceManager` privado.
+- Siguiente accion exacta: implementar migracion y pruebas del ciclo de vida Git antes de exponer API.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `fed1738`.
+- Ultimo commit remoto: `6034a64`.
 
 ## Hoja de ruta
 
@@ -50,8 +50,8 @@ dispositivo debe volver a conectar sus cuentas.
 
 ### 003 — Git, worktrees y aislamiento
 
-- [ ] Registro de proyectos locales.
-- [ ] Inspeccion de estado Git sin alterar cambios ajenos.
+- [x] Registro de proyectos locales.
+- [x] Inspeccion de estado Git sin alterar cambios ajenos.
 - [ ] Rama y worktree por tarea.
 - [ ] Snapshots, diff, commit y push revisables.
 - [ ] Politicas de permisos y reversion.
