@@ -32,6 +32,7 @@ const marker = randomUUID();
 const temporarySecret = `smoke-secret-${marker}`;
 let connectionId;
 let projectId;
+let workspaceId;
 
 async function gitSnapshot() {
   const [head, status] = await Promise.all([
@@ -39,6 +40,20 @@ async function gitSnapshot() {
     execFileAsync("git", ["-C", process.cwd(), "status", "--porcelain=v2", "-z"], { encoding: "utf8" })
   ]);
   return { head: head.stdout, status: status.stdout };
+}
+
+async function writePrivateWorkspaceFile(workspaceId, contents) {
+  const target = `/data/workspaces/${workspaceId}/worktree/README.md`;
+  await execFileAsync(
+    "docker",
+    [
+      "compose", "--env-file", ".env.local", "exec", "-T", "api",
+      "node", "-e", "require('node:fs').writeFileSync(process.argv[1], process.argv[2])",
+      target,
+      contents
+    ],
+    { cwd: process.cwd(), encoding: "utf8" }
+  );
 }
 
 async function json(response) {
@@ -110,6 +125,71 @@ try {
   }));
   assert(inspectedProject.response.ok, "No se pudo reinspeccionar el proyecto");
 
+  const createdWorkspace = await json(await fetch(`${baseUrl}/v1/workspaces`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ projectId, allowedPaths: ["README.md"] })
+  }));
+  assert(createdWorkspace.response.status === 201, "No se pudo crear el workspace privado");
+  workspaceId = createdWorkspace.payload.workspace.id;
+  assert(createdWorkspace.payload.workspace.status === "active", "El workspace no quedo activo");
+  assert(createdWorkspace.payload.workspace.baseSha === beforeGit.head.trim(), "Workspace con base incorrecta");
+
+  await writePrivateWorkspaceFile(workspaceId, `# Smoke ${marker}\n\nPrimera version.\n`);
+  const firstReview = await json(await fetch(`${baseUrl}/v1/workspaces/${workspaceId}/submit`, {
+    method: "POST",
+    headers: authHeaders
+  }));
+  assert(firstReview.payload.workspace.status === "review", "El workspace no entro a revision");
+  assert(firstReview.payload.review.files.includes("README.md"), "La revision no incluyo README.md");
+
+  const firstApproval = await json(await fetch(`${baseUrl}/v1/workspaces/${workspaceId}/approve`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ reviewHash: firstReview.payload.review.hash })
+  }));
+  assert(firstApproval.payload.workspace.status === "approved", "No se aprobo el workspace");
+
+  await writePrivateWorkspaceFile(workspaceId, `# Smoke ${marker}\n\nSegunda version.\n`);
+  const invalidCommit = await fetch(`${baseUrl}/v1/workspaces/${workspaceId}/commit`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ message: "smoke: invalidated approval" })
+  });
+  assert(invalidCommit.status === 409, "Un cambio posterior no invalido la aprobacion");
+
+  const secondReview = await json(await fetch(`${baseUrl}/v1/workspaces/${workspaceId}/submit`, {
+    method: "POST",
+    headers: authHeaders
+  }));
+  const secondApproval = await json(await fetch(`${baseUrl}/v1/workspaces/${workspaceId}/approve`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ reviewHash: secondReview.payload.review.hash })
+  }));
+  assert(secondApproval.payload.workspace.status === "approved", "No se reaprobó el nuevo diff");
+
+  const committedWorkspace = await json(await fetch(`${baseUrl}/v1/workspaces/${workspaceId}/commit`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ message: "smoke: isolated workspace" })
+  }));
+  assert(committedWorkspace.payload.workspace.status === "committed", "No se creo el commit privado");
+  assert(committedWorkspace.payload.workspace.commitSha, "Falta SHA del commit privado");
+
+  const cleanedWorkspace = await json(await fetch(`${baseUrl}/v1/workspaces/${workspaceId}/cleanup`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ confirmDiscard: true })
+  }));
+  assert(cleanedWorkspace.payload.workspace.status === "cleaned", "No se limpio el workspace privado");
+  const deletedWorkspace = await fetch(`${baseUrl}/v1/workspaces/${workspaceId}`, {
+    method: "DELETE",
+    headers: authHeaders
+  });
+  assert(deletedWorkspace.status === 204, "No se elimino el registro temporal del workspace");
+  workspaceId = undefined;
+
   const exportWithProject = await json(await fetch(`${baseUrl}/v1/export`, { headers: authHeaders }));
   const serializedExport = JSON.stringify(exportWithProject.payload);
   assert(!serializedExport.includes(process.cwd()), "La exportacion filtro la ruta del proyecto");
@@ -148,12 +228,23 @@ try {
       "encrypted-connection",
       "secret-free-export",
       "read-only-git-project",
+      "isolated-git-workspace",
+      "approval-hash-invalidation",
+      "private-workspace-commit",
       "queued-task"
     ]
   }));
 } finally {
   if (connectionId) {
     await fetch(`${baseUrl}/v1/connections/${connectionId}`, { method: "DELETE", headers: authHeaders });
+  }
+  if (workspaceId) {
+    await fetch(`${baseUrl}/v1/workspaces/${workspaceId}/cleanup`, {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ confirmDiscard: true })
+    });
+    await fetch(`${baseUrl}/v1/workspaces/${workspaceId}`, { method: "DELETE", headers: authHeaders });
   }
   if (projectId) {
     await fetch(`${baseUrl}/v1/projects/${projectId}`, { method: "DELETE", headers: authHeaders });

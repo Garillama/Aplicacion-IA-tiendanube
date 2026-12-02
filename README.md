@@ -54,8 +54,33 @@ La raiz se monta como `/workspace` en modo de solo lectura. El backend guarda
 solamente la ruta relativa a esa raiz y la exportacion portable omite todas las
 rutas locales. En otra computadora se debe seleccionar nuevamente la carpeta.
 
-La inspeccion Git usa comandos de solo lectura, sin shell y con locks opcionales
-desactivados. Este hito no permite checkout, commit, pull, push ni worktrees.
+La inspeccion del repositorio registrado usa comandos de solo lectura, sin shell
+y con locks opcionales desactivados. Las operaciones de escritura descritas a
+continuacion suceden exclusivamente dentro de copias privadas.
+
+## Workspaces aislados
+
+Las tareas que modifican codigo no trabajan sobre el repositorio registrado. La
+API crea un espejo y un worktree privados en el volumen `workspaces_data`, con
+una rama `ia/<id-corto>` y un SHA base inmutable.
+
+El ciclo de revision es:
+
+```text
+active -> review -> approved -> committed -> pushed -> cleaned
+```
+
+- Cada workspace declara una lista exacta de archivos permitidos.
+- `submit` prepara el diff y calcula un SHA-256 de su representacion binaria.
+- `approve` acepta solamente ese hash.
+- `commit` recalcula el hash; cualquier cambio posterior invalida la aprobacion.
+- `push` es una accion separada y publica solo la rama privada, nunca hace merge.
+- Un error de push conserva el commit para permitir reintento.
+- La limpieza elimina solo el directorio privado derivado del UUID.
+
+El contenedor no recibe credenciales Git del anfitrion. Los remotos privados que
+requieran autenticacion se conectaran mediante un flujo local especifico en un
+hito posterior.
 
 ## Servicios
 
@@ -74,7 +99,8 @@ con permisos por herramienta en una fase posterior.
 
 La base implementa infraestructura local, catalogo de conectores y agentes,
 almacenamiento cifrado de secretos, exportacion sin credenciales, cola de tareas
-y registro/inspeccion de proyectos Git en modo de solo lectura. Los adaptadores
+y registro/inspeccion de proyectos Git, ademas de worktrees privados con revision,
+aprobacion, commit, push explicito y limpieza. Los adaptadores
 OAuth/API de Tiendanube, Search Console, Figma, Ubersuggest y proveedores de IA
 todavia no ejecutan operaciones externas.
 

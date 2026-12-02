@@ -13,6 +13,7 @@ RUN pnpm --filter @app/backend build
 FROM node:24-alpine AS runtime
 
 RUN apk add --no-cache git
+RUN mkdir -p /data/workspaces && chown node:node /data/workspaces
 WORKDIR /app
 ENV NODE_ENV=production
 

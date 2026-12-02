@@ -11,15 +11,18 @@ dispositivo debe volver a conectar sus cuentas.
 ## Punto actual
 
 - Hito activo: `003-git-worktree-isolation`.
-- Estado: especificacion aprobada; implementacion pendiente.
+- Estado: implementacion y QA del hito 003 aprobados; cierre Git en curso.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 4 pruebas, build y smoke del hito 002 aprobados.
   La raiz de proyectos esta montada read-only, la inspeccion no modifica Git,
   la exportacion omite rutas y no quedan registros temporales ni secretos.
-- Tarea activa: crear persistencia y `WorkspaceManager` privado.
-- Siguiente accion exacta: implementar migracion y pruebas del ciclo de vida Git antes de exponer API.
+- Ultimo punto verificado: 8 pruebas, build, Compose y smoke aprobados; espejo y
+  worktree privados no modifican la fuente, el hash invalida cambios posteriores,
+  push/reintento funcionan contra remoto temporal y no quedan residuos.
+- Tarea activa: registrar evidencia, commit y push del hito 003.
+- Siguiente accion exacta: auditoria final de diff/secretos, commit y push.
 - Bloqueos: ninguno.
-- Ultimo commit remoto: `6034a64`.
+- Ultimo commit remoto: `b30bab5`.
 
 ## Hoja de ruta
 
@@ -52,9 +55,9 @@ dispositivo debe volver a conectar sus cuentas.
 
 - [x] Registro de proyectos locales.
 - [x] Inspeccion de estado Git sin alterar cambios ajenos.
-- [ ] Rama y worktree por tarea.
-- [ ] Snapshots, diff, commit y push revisables.
-- [ ] Politicas de permisos y reversion.
+- [x] Rama y worktree por tarea.
+- [x] Snapshots, diff, commit y push revisables.
+- [x] Politicas de permisos y reversion.
 
 ### 004 — Tiendanube
 

@@ -24,6 +24,7 @@ try {
     "ARTIFACTS_DIR=/data/artifacts",
     `PROJECTS_ROOT_HOST=${projectsRoot}`,
     "PROJECTS_ROOT=/workspace",
+    "WORKSPACES_ROOT=/data/workspaces",
     "TASK_TIMEOUT_MS=600000",
     `LOCAL_SESSION_TOKEN=${sessionToken}`,
     `LOCAL_ENCRYPTION_KEY=${encryptionKey}`,

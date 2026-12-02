@@ -7,6 +7,7 @@ import { agents, connectors } from "./catalog.js";
 import { GitInspector, ProjectPathError } from "./git-inspector.js";
 import { SecretVault } from "./security/secret-vault.js";
 import { createTaskQueue } from "./queue.js";
+import { WorkspaceError, WorkspaceManager, validateAllowedPath } from "./workspace-manager.js";
 
 const createConnectionSchema = z.object({
   provider: z.string().min(1),
@@ -27,6 +28,23 @@ const createProjectSchema = z.object({
   pushPolicy: z.enum(["always", "manual"]).default("always")
 });
 
+const createWorkspaceSchema = z.object({
+  projectId: z.string().uuid(),
+  allowedPaths: z.array(z.string().min(1)).min(1).max(200)
+});
+
+const reviewHashSchema = z.object({
+  reviewHash: z.string().regex(/^[0-9a-f]{64}$/u)
+});
+
+const commitWorkspaceSchema = z.object({
+  message: z.string().min(1).max(200)
+});
+
+const cleanupWorkspaceSchema = z.object({
+  confirmDiscard: z.boolean().default(false)
+});
+
 type ProjectRow = {
   id: string;
   name: string;
@@ -35,6 +53,31 @@ type ProjectRow = {
   push_policy: "always" | "manual";
   created_at: Date;
   updated_at: Date;
+};
+
+type WorkspaceStatus =
+  | "prepared" | "active" | "review" | "approved" | "committed"
+  | "pushed" | "rejected" | "failed" | "cleaned";
+
+type WorkspaceRow = {
+  id: string;
+  project_id: string;
+  status: WorkspaceStatus;
+  branch_name: string;
+  base_sha: string;
+  allowed_paths: string[];
+  push_policy: "always" | "manual";
+  review_hash: string | null;
+  approved_hash: string | null;
+  commit_sha: string | null;
+  push_error: Record<string, unknown> | null;
+  created_at: Date;
+  updated_at: Date;
+  reviewed_at: Date | null;
+  approved_at: Date | null;
+  committed_at: Date | null;
+  pushed_at: Date | null;
+  cleaned_at: Date | null;
 };
 
 function tokensMatch(actual: string | undefined, expected: string): boolean {
@@ -49,6 +92,7 @@ export function createApp(config: AppConfig, database: Database) {
   const vault = new SecretVault(config.localEncryptionKey);
   const taskQueue = createTaskQueue(config.redisUrl);
   const gitInspector = new GitInspector(config.projectsRoot, config.projectsHostRoot);
+  const workspaceManager = new WorkspaceManager(config.workspacesRoot, gitInspector);
 
   const serializeProject = (project: ProjectRow) => ({
     id: project.id,
@@ -59,6 +103,32 @@ export function createApp(config: AppConfig, database: Database) {
     createdAt: project.created_at,
     updatedAt: project.updated_at
   });
+
+  const serializeWorkspace = (workspace: WorkspaceRow) => ({
+    id: workspace.id,
+    projectId: workspace.project_id,
+    status: workspace.status,
+    branchName: workspace.branch_name,
+    baseSha: workspace.base_sha,
+    allowedPaths: workspace.allowed_paths,
+    pushPolicy: workspace.push_policy,
+    reviewHash: workspace.review_hash,
+    approvedHash: workspace.approved_hash,
+    commitSha: workspace.commit_sha,
+    pushError: workspace.push_error,
+    createdAt: workspace.created_at,
+    updatedAt: workspace.updated_at,
+    reviewedAt: workspace.reviewed_at,
+    approvedAt: workspace.approved_at,
+    committedAt: workspace.committed_at,
+    pushedAt: workspace.pushed_at,
+    cleanedAt: workspace.cleaned_at
+  });
+
+  const findWorkspace = async (id: string): Promise<WorkspaceRow | null> => {
+    const result = await database.query<WorkspaceRow>("SELECT * FROM workspaces WHERE id = $1", [id]);
+    return result.rows[0] ?? null;
+  };
 
   app.addHook("onClose", async () => {
     await taskQueue.close();
@@ -168,6 +238,200 @@ export function createApp(config: AppConfig, database: Database) {
     return reply.code(204).send();
   });
 
+  app.get("/v1/workspaces", async () => {
+    const result = await database.query<WorkspaceRow>("SELECT * FROM workspaces ORDER BY created_at DESC");
+    return { workspaces: result.rows.map(serializeWorkspace) };
+  });
+
+  app.get("/v1/workspaces/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const workspace = await findWorkspace(id);
+    if (!workspace) return reply.code(404).send({ error: "workspace_not_found" });
+    return { workspace: serializeWorkspace(workspace) };
+  });
+
+  app.post("/v1/workspaces", async (request, reply) => {
+    const body = createWorkspaceSchema.parse(request.body);
+    const allowedPaths = [...new Set(body.allowedPaths.map(validateAllowedPath))];
+    const projectResult = await database.query<ProjectRow>("SELECT * FROM projects WHERE id = $1", [body.projectId]);
+    if (!projectResult.rowCount) return reply.code(404).send({ error: "project_not_found" });
+    const project = projectResult.rows[0]!;
+    const inspected = await gitInspector.inspectRelative(project.relative_path);
+    if (!inspected.inspection.head) {
+      return reply.code(400).send({ error: "project_has_no_commits" });
+    }
+    const id = randomUUID();
+    const branchName = workspaceManager.branchName(id);
+    await database.query(
+      `INSERT INTO workspaces (
+         id, project_id, status, branch_name, base_sha, allowed_paths, push_policy
+       ) VALUES ($1, $2, 'prepared', $3, $4, $5, $6)`,
+      [id, project.id, branchName, inspected.inspection.head, JSON.stringify(allowedPaths), project.push_policy]
+    );
+    try {
+      await workspaceManager.create({
+        id,
+        projectRelativePath: project.relative_path,
+        baseSha: inspected.inspection.head,
+        remoteOrigin: inspected.inspection.remoteOrigin
+      });
+      const updated = await database.query<WorkspaceRow>(
+        `UPDATE workspaces SET status = 'active', updated_at = now()
+         WHERE id = $1 AND status = 'prepared' RETURNING *`,
+        [id]
+      );
+      return reply.code(201).send({ workspace: serializeWorkspace(updated.rows[0]!) });
+    } catch (error) {
+      await database.query(
+        `UPDATE workspaces SET status = 'failed', push_error = $2, updated_at = now() WHERE id = $1`,
+        [id, { code: error instanceof WorkspaceError ? error.code : "workspace_creation_failed" }]
+      );
+      throw error;
+    }
+  });
+
+  app.post("/v1/workspaces/:id/submit", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const workspace = await findWorkspace(id);
+    if (!workspace) return reply.code(404).send({ error: "workspace_not_found" });
+    if (!["active", "review", "approved"].includes(workspace.status)) {
+      return reply.code(409).send({ error: "workspace_state_conflict", status: workspace.status });
+    }
+    const review = await workspaceManager.prepareReview(id, workspace.allowed_paths);
+    const updated = await database.query<WorkspaceRow>(
+      `UPDATE workspaces
+       SET status = 'review', review_hash = $2, approved_hash = NULL,
+           reviewed_at = now(), approved_at = NULL, updated_at = now()
+       WHERE id = $1 AND status IN ('active', 'review', 'approved') RETURNING *`,
+      [id, review.hash]
+    );
+    if (!updated.rowCount) return reply.code(409).send({ error: "workspace_state_conflict" });
+    return { workspace: serializeWorkspace(updated.rows[0]!), review };
+  });
+
+  app.post("/v1/workspaces/:id/approve", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = reviewHashSchema.parse(request.body);
+    const workspace = await findWorkspace(id);
+    if (!workspace) return reply.code(404).send({ error: "workspace_not_found" });
+    if (workspace.status !== "review" || workspace.review_hash !== body.reviewHash) {
+      return reply.code(409).send({ error: "review_hash_mismatch" });
+    }
+    const current = await workspaceManager.prepareReview(id, workspace.allowed_paths);
+    if (current.hash !== body.reviewHash) {
+      return reply.code(409).send({ error: "approval_invalidated", currentReviewHash: current.hash });
+    }
+    const updated = await database.query<WorkspaceRow>(
+      `UPDATE workspaces
+       SET status = 'approved', approved_hash = $2, approved_at = now(), updated_at = now()
+       WHERE id = $1 AND status = 'review' AND review_hash = $2 RETURNING *`,
+      [id, body.reviewHash]
+    );
+    if (!updated.rowCount) return reply.code(409).send({ error: "workspace_state_conflict" });
+    return { workspace: serializeWorkspace(updated.rows[0]!) };
+  });
+
+  app.post("/v1/workspaces/:id/reject", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const updated = await database.query<WorkspaceRow>(
+      `UPDATE workspaces SET status = 'rejected', approved_hash = NULL, updated_at = now()
+       WHERE id = $1 AND status IN ('active', 'review', 'approved') RETURNING *`,
+      [id]
+    );
+    if (!updated.rowCount) {
+      const existing = await findWorkspace(id);
+      return reply.code(existing ? 409 : 404).send({
+        error: existing ? "workspace_state_conflict" : "workspace_not_found"
+      });
+    }
+    return { workspace: serializeWorkspace(updated.rows[0]!) };
+  });
+
+  app.post("/v1/workspaces/:id/commit", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = commitWorkspaceSchema.parse(request.body);
+    const workspace = await findWorkspace(id);
+    if (!workspace) return reply.code(404).send({ error: "workspace_not_found" });
+    if (workspace.status !== "approved" || !workspace.approved_hash) {
+      return reply.code(409).send({ error: "workspace_not_approved" });
+    }
+    const commitSha = await workspaceManager.commit(
+      id,
+      workspace.allowed_paths,
+      workspace.approved_hash,
+      body.message
+    );
+    const updated = await database.query<WorkspaceRow>(
+      `UPDATE workspaces
+       SET status = 'committed', commit_sha = $2, committed_at = now(), updated_at = now()
+       WHERE id = $1 AND status = 'approved' AND approved_hash = $3 RETURNING *`,
+      [id, commitSha, workspace.approved_hash]
+    );
+    if (!updated.rowCount) return reply.code(409).send({ error: "workspace_state_conflict" });
+    return { workspace: serializeWorkspace(updated.rows[0]!) };
+  });
+
+  app.post("/v1/workspaces/:id/push", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const workspace = await findWorkspace(id);
+    if (!workspace) return reply.code(404).send({ error: "workspace_not_found" });
+    if (workspace.status !== "committed") {
+      return reply.code(409).send({ error: "workspace_not_committed" });
+    }
+    try {
+      await workspaceManager.push(id);
+    } catch (error) {
+      const code = error instanceof WorkspaceError ? error.code : "push_failed";
+      await database.query(
+        `UPDATE workspaces SET push_error = $2, updated_at = now()
+         WHERE id = $1 AND status = 'committed'`,
+        [id, { code }]
+      );
+      return reply.code(502).send({ error: code, retryable: true });
+    }
+    const updated = await database.query<WorkspaceRow>(
+      `UPDATE workspaces
+       SET status = 'pushed', push_error = NULL, pushed_at = now(), updated_at = now()
+       WHERE id = $1 AND status = 'committed' RETURNING *`,
+      [id]
+    );
+    if (!updated.rowCount) return reply.code(409).send({ error: "workspace_state_conflict" });
+    return { workspace: serializeWorkspace(updated.rows[0]!) };
+  });
+
+  app.post("/v1/workspaces/:id/cleanup", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = cleanupWorkspaceSchema.parse(request.body ?? {});
+    const workspace = await findWorkspace(id);
+    if (!workspace) return reply.code(404).send({ error: "workspace_not_found" });
+    if (["active", "review", "approved", "committed", "prepared"].includes(workspace.status) && !body.confirmDiscard) {
+      return reply.code(409).send({ error: "discard_confirmation_required" });
+    }
+    if (workspace.status === "cleaned") return { workspace: serializeWorkspace(workspace) };
+    await workspaceManager.cleanup(id);
+    const updated = await database.query<WorkspaceRow>(
+      `UPDATE workspaces SET status = 'cleaned', cleaned_at = now(), updated_at = now()
+       WHERE id = $1 RETURNING *`,
+      [id]
+    );
+    return { workspace: serializeWorkspace(updated.rows[0]!) };
+  });
+
+  app.delete("/v1/workspaces/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query(
+      "DELETE FROM workspaces WHERE id = $1 AND status = 'cleaned' RETURNING id",
+      [id]
+    );
+    if (!result.rowCount) {
+      const existing = await findWorkspace(id);
+      return reply.code(existing ? 409 : 404).send({
+        error: existing ? "workspace_must_be_cleaned" : "workspace_not_found"
+      });
+    }
+    return reply.code(204).send();
+  });
+
   app.get("/v1/export", async () => {
     const connections = await database.query(`
       SELECT provider, label, config, true AS reconnect_required
@@ -237,6 +501,10 @@ export function createApp(config: AppConfig, database: Database) {
     }
     if (error instanceof ProjectPathError) {
       return reply.code(400).send({ error: error.code, message: error.message });
+    }
+    if (error instanceof WorkspaceError) {
+      const status = error.code === "approval_invalidated" ? 409 : 400;
+      return reply.code(status).send({ error: error.code, message: error.message });
     }
     app.log.error(error);
     return reply.code(500).send({ error: "internal_error" });

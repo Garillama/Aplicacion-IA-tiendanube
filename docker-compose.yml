@@ -31,6 +31,8 @@ services:
     networks: [internal]
 
   api:
+    image: aplicacion-ia-tiendanube-backend:local
+    pull_policy: never
     build:
       context: .
       dockerfile: apps/backend/Dockerfile
@@ -43,10 +45,12 @@ services:
       ARTIFACTS_DIR: /data/artifacts
       PROJECTS_ROOT: /workspace
       PROJECTS_ROOT_HOST: ${PROJECTS_ROOT_HOST:?Configura PROJECTS_ROOT_HOST en .env.local}
+      WORKSPACES_ROOT: /data/workspaces
     ports:
       - "127.0.0.1:${API_PORT:-4310}:4310"
     volumes:
       - artifacts_data:/data/artifacts
+      - workspaces_data:/data/workspaces
       - ${PROJECTS_ROOT_HOST:?Configura PROJECTS_ROOT_HOST en .env.local}:/workspace:ro
     depends_on:
       db:
@@ -57,17 +61,18 @@ services:
     networks: [internal, local_access]
 
   worker:
-    build:
-      context: .
-      dockerfile: apps/backend/Dockerfile
+    image: aplicacion-ia-tiendanube-backend:local
+    pull_policy: never
     command: ["node", "apps/backend/dist/worker.js"]
     env_file: .env.local
     environment:
       DATABASE_URL: postgresql://local_app:${POSTGRES_PASSWORD}@db:5432/local_app
       REDIS_URL: redis://redis:6379
       ARTIFACTS_DIR: /data/artifacts
+      WORKSPACES_ROOT: /data/workspaces
     volumes:
       - artifacts_data:/data/artifacts
+      - workspaces_data:/data/workspaces
     depends_on:
       db:
         condition: service_healthy
@@ -86,4 +91,5 @@ volumes:
   postgres_data:
   redis_data:
   artifacts_data:
+  workspaces_data:
 

@@ -116,7 +116,7 @@ export class GitInspector {
     }
   }
 
-  private async runtimePath(inputPath: string): Promise<string> {
+  async resolveRuntimePath(inputPath: string): Promise<string> {
     const root = await this.root();
     let relativePath = inputPath;
     if (isAbsolute(inputPath)) {
@@ -147,7 +147,7 @@ export class GitInspector {
   }
 
   async resolveAndInspect(inputPath: string): Promise<ResolvedProject> {
-    const candidate = await this.runtimePath(inputPath);
+    const candidate = await this.resolveRuntimePath(inputPath);
     const root = await this.root();
     const repositoryRootRaw = await this.run(candidate, ["rev-parse", "--show-toplevel"]);
     const repositoryRoot = await realpath(repositoryRootRaw ?? candidate);
@@ -163,7 +163,7 @@ export class GitInspector {
   }
 
   async inspectRelative(relativePath: string): Promise<ResolvedProject> {
-    const runtimePath = await this.runtimePath(relativePath);
+    const runtimePath = await this.resolveRuntimePath(relativePath);
     const root = await this.root();
     return {
       relativePath,

@@ -8,48 +8,59 @@
 
 ## Persistencia
 
-- [ ] Crear migracion de workspaces.
-- [ ] Registrar base, rama, permisos, hashes, commit y errores.
-- [ ] Implementar transiciones condicionales de estado.
+- [x] Crear migracion de workspaces.
+- [x] Registrar base, rama, permisos, hashes, commit y errores.
+- [x] Implementar transiciones condicionales de estado.
 
 ## WorkspaceManager
 
-- [ ] Crear espejo y worktree privados.
-- [ ] Validar IDs, rutas permitidas y remoto sin credenciales.
-- [ ] Serializar operaciones por workspace.
-- [ ] Preparar revision y validar archivos cambiados.
-- [ ] Generar diff binario, diff visual y SHA-256.
-- [ ] Aprobar solo hash actual.
-- [ ] Crear commit con identidad dedicada.
-- [ ] Publicar rama sin merge.
-- [ ] Conservar commit ante fallo de push.
-- [ ] Limpiar exclusivamente recursos privados.
+- [x] Crear espejo y worktree privados.
+- [x] Validar IDs, rutas permitidas y remoto sin credenciales.
+- [x] Serializar operaciones por workspace.
+- [x] Preparar revision y validar archivos cambiados.
+- [x] Generar diff binario, diff visual y SHA-256.
+- [x] Aprobar solo hash actual.
+- [x] Crear commit con identidad dedicada.
+- [x] Publicar rama sin merge.
+- [x] Conservar commit ante fallo de push.
+- [x] Limpiar exclusivamente recursos privados.
 
 ## API
 
-- [ ] Crear/listar/consultar workspaces.
-- [ ] Enviar a revision.
-- [ ] Aprobar o rechazar.
-- [ ] Crear commit.
-- [ ] Hacer push explicito.
-- [ ] Limpiar workspace.
+- [x] Crear/listar/consultar workspaces.
+- [x] Enviar a revision.
+- [x] Aprobar o rechazar.
+- [x] Crear commit.
+- [x] Hacer push explicito.
+- [x] Limpiar workspace.
 
 ## Verificacion
 
-- [ ] Probar invariantes del repositorio fuente.
-- [ ] Probar aislamiento de dos workspaces.
-- [ ] Probar permisos y cambio posterior a aprobacion.
-- [ ] Probar commit y push a remoto temporal.
-- [ ] Probar fallo/reintento de push.
-- [ ] Aprobar check, test, build y smoke.
-- [ ] Confirmar ausencia de secretos y residuos.
+- [x] Probar invariantes del repositorio fuente.
+- [x] Probar aislamiento de dos workspaces.
+- [x] Probar permisos y cambio posterior a aprobacion.
+- [x] Probar commit y push a remoto temporal.
+- [x] Probar fallo/reintento de push.
+- [x] Aprobar check, test, build y smoke.
+- [x] Confirmar ausencia de secretos y residuos.
 
 ## Cierre
 
-- [ ] Actualizar evidencia y `docs/STATUS.md`.
+- [x] Actualizar evidencia y `docs/STATUS.md`.
 - [ ] Commit y push a `origin/main`.
 
 ## Evidencia
 
-Pendiente de implementacion.
+- `pnpm check`: aprobado el 2026-12-02.
+- `pnpm test`: 3 archivos y 9 pruebas aprobadas el 2026-12-02.
+- `pnpm build`: aprobado el 2026-12-02.
+- `docker compose config --quiet`: aprobado el 2026-12-02.
+- `pnpm smoke`: valida workspace aislado, invalidacion de aprobacion y commit privado.
+- Fuente: HEAD, indice, worktree y contenido sin cambios despues del ciclo completo.
+- Concurrencia: dos workspaces independientes para el mismo proyecto.
+- Permisos: archivo fuera de alcance rechazado.
+- Aprobacion: cambio posterior produce `approval_invalidated`.
+- Push: remoto bare temporal recibe solo `ia/<id>`; fallo sin remoto y reintento aprobados.
+- Residuos: `0` workspaces/proyectos/conexiones smoke y volumen privado vacio.
+- Escaneo de secretos en archivos candidatos: `secret-leaks=none`.
 
