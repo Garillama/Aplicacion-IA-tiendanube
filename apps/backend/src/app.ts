@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import Fastify from "fastify";
 import { z } from "zod";
 import type { AppConfig } from "./config.js";
@@ -6,15 +6,80 @@ import type { Database } from "./database.js";
 import { agents, connectors, tools } from "./catalog.js";
 import { GitInspector, ProjectPathError } from "./git-inspector.js";
 import { SecretVault } from "./security/secret-vault.js";
-import { createOrchestrationQueue, createTaskQueue } from "./queue.js";
+import { createOrchestrationQueue, createTaskQueue, createTiendanubeSyncQueue } from "./queue.js";
 import { PlanValidationError, validatePlan } from "./orchestration-plan.js";
 import { WorkspaceError, WorkspaceManager, validateAllowedPath } from "./workspace-manager.js";
+import { TiendanubeApiError } from "./tiendanube-client.js";
+import {
+  TiendanubeConnectionError,
+  TiendanubeConnectionService
+} from "./tiendanube-connection.js";
+import {
+  listResourceDefinition,
+  tiendanubeCapabilities,
+  type TiendanubeListResource,
+  type TiendanubeWritableResource
+} from "./tiendanube-catalog.js";
+import { exchangeTiendanubeCode } from "./tiendanube-oauth.js";
 
 const createConnectionSchema = z.object({
   provider: z.string().min(1),
   label: z.string().min(1).max(120),
   config: z.record(z.string(), z.unknown()).default({}),
   secrets: z.record(z.string(), z.string().min(1)).default({})
+});
+
+const tiendanubeManualConfigSchema = z.object({
+  storeId: z.string().regex(/^[1-9]\d*$/u),
+  userAgent: z.string().min(5).max(200).refine(
+    (value) => !/[\r\n]/u.test(value) && /(?:https?:\/\/|[^\s()]+@[^\s()]+\.[^\s()]+)/iu.test(value),
+    "userAgent debe incluir URL o email de contacto"
+  ),
+  authMode: z.literal("manual").default("manual")
+});
+
+const tiendanubeOauthConfigSchema = z.object({
+  appId: z.string().regex(/^[1-9]\d*$/u),
+  userAgent: z.string().min(5).max(200).refine(
+    (value) => !/[\r\n]/u.test(value) && /(?:https?:\/\/|[^\s()]+@[^\s()]+\.[^\s()]+)/iu.test(value),
+    "userAgent debe incluir URL o email de contacto"
+  ),
+  authMode: z.literal("oauth")
+});
+
+const tiendanubeResourceSchema = z.enum(["products", "categories", "customers", "orders", "pages"]);
+
+const createTiendanubeSyncSchema = z.object({
+  connectionId: z.string().uuid(),
+  resource: tiendanubeResourceSchema,
+  filters: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
+  maxPages: z.number().int().min(1).max(1000).default(10)
+});
+
+const linkTiendanubeProjectSchema = z.object({
+  projectId: z.string().uuid()
+});
+
+const createTiendanubeProposalSchema = z.object({
+  connectionId: z.string().uuid(),
+  resource: z.enum(["products", "categories", "pages"]),
+  operation: z.enum(["create", "update", "delete"]),
+  resourceId: z.string().regex(/^[1-9]\d*$/u).nullable().default(null),
+  payload: z.record(z.string(), z.unknown()).default({})
+}).superRefine((body, context) => {
+  if (body.operation === "create" && body.resourceId !== null) {
+    context.addIssue({ code: "custom", message: "create no acepta resourceId", path: ["resourceId"] });
+  }
+  if (body.operation !== "create" && body.resourceId === null) {
+    context.addIssue({ code: "custom", message: "update/delete requieren resourceId", path: ["resourceId"] });
+  }
+  if (body.operation === "delete" && Object.keys(body.payload).length) {
+    context.addIssue({ code: "custom", message: "delete no acepta payload", path: ["payload"] });
+  }
+});
+
+const updateTiendanubeProposalSchema = z.object({
+  payload: z.record(z.string(), z.unknown())
 });
 
 const createTaskSchema = z.object({
@@ -165,13 +230,42 @@ function containsSensitiveKey(value: unknown): boolean {
   );
 }
 
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, nested]) => `${JSON.stringify(key)}:${canonicalJson(nested)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function proposalHash(value: unknown): string {
+  return createHash("sha256").update(canonicalJson(value)).digest("hex");
+}
+
+function safeStoreContext(store: Record<string, unknown>) {
+  const allowed = [
+    "id", "name", "description", "country", "plan_name", "features", "domains",
+    "original_domain", "url_with_protocol", "languages", "main_language", "admin_language",
+    "main_currency", "current_theme", "customer_accounts", "logo", "created_at", "updated_at"
+  ];
+  return Object.fromEntries(allowed.filter((key) => key in store).map((key) => [key, store[key]]));
+}
+
 export function createApp(config: AppConfig, database: Database) {
-  const app = Fastify({ logger: { level: config.appEnv === "development" ? "debug" : "info" } });
+  const app = Fastify({
+    logger: { level: config.appEnv === "development" ? "debug" : "info" },
+    disableRequestLogging: true
+  });
   const vault = new SecretVault(config.localEncryptionKey);
   const taskQueue = createTaskQueue(config.redisUrl);
   const orchestrationQueue = createOrchestrationQueue(config.redisUrl);
+  const tiendanubeSyncQueue = createTiendanubeSyncQueue(config.redisUrl);
   const gitInspector = new GitInspector(config.projectsRoot, config.projectsHostRoot);
   const workspaceManager = new WorkspaceManager(config.workspacesRoot, gitInspector);
+  const tiendanubeConnections = new TiendanubeConnectionService(database, vault);
 
   const serializeProject = (project: ProjectRow) => ({
     id: project.id,
@@ -219,6 +313,16 @@ export function createApp(config: AppConfig, database: Database) {
     });
   };
 
+  const enqueueTiendanubeSync = async (syncId: string) => {
+    await tiendanubeSyncQueue.add("sync", { syncId }, {
+      jobId: `${syncId}-${randomUUID()}`,
+      attempts: 2,
+      backoff: { type: "exponential", delay: 1_000 },
+      removeOnComplete: 100,
+      removeOnFail: 100
+    });
+  };
+
   const findRun = async (id: string): Promise<OrchestrationRunRow | null> => {
     const result = await database.query<OrchestrationRunRow>(
       "SELECT * FROM orchestration_runs WHERE id = $1",
@@ -239,7 +343,7 @@ export function createApp(config: AppConfig, database: Database) {
   };
 
   app.addHook("onClose", async () => {
-    await Promise.all([taskQueue.close(), orchestrationQueue.close()]);
+    await Promise.all([taskQueue.close(), orchestrationQueue.close(), tiendanubeSyncQueue.close()]);
   });
 
   app.get("/health", async () => ({ status: "ok", exposure: "localhost-only" }));
@@ -277,6 +381,26 @@ export function createApp(config: AppConfig, database: Database) {
     if (!connectors.some((connector) => connector.id === body.provider)) {
       return reply.code(400).send({ error: "unknown_provider" });
     }
+    if (containsSensitiveKey(body.config)) {
+      return reply.code(400).send({ error: "secrets_must_use_secret_fields" });
+    }
+    let normalizedConfig = body.config;
+    if (body.provider === "tiendanube") {
+      const authMode = body.config.authMode ?? "manual";
+      if (authMode === "manual") {
+        normalizedConfig = tiendanubeManualConfigSchema.parse(body.config);
+        if (!body.secrets.accessToken || Object.keys(body.secrets).some((key) => key !== "accessToken")) {
+          return reply.code(400).send({ error: "tiendanube_access_token_required" });
+        }
+      } else if (authMode === "oauth") {
+        normalizedConfig = tiendanubeOauthConfigSchema.parse(body.config);
+        if (!body.secrets.clientSecret || Object.keys(body.secrets).some((key) => key !== "clientSecret")) {
+          return reply.code(400).send({ error: "tiendanube_client_secret_required" });
+        }
+      } else {
+        return reply.code(400).send({ error: "tiendanube_auth_mode_invalid" });
+      }
+    }
     const id = randomUUID();
     const encryptedSecrets = Object.keys(body.secrets).length
       ? vault.encrypt(body.secrets, `connection:${id}`)
@@ -286,7 +410,7 @@ export function createApp(config: AppConfig, database: Database) {
       `INSERT INTO connections (id, provider, label, status, config, encrypted_secrets)
        VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING id, provider, label, status, config, created_at, updated_at`,
-      [id, body.provider, body.label, status, body.config, encryptedSecrets]
+      [id, body.provider, body.label, status, normalizedConfig, encryptedSecrets]
     );
     return reply.code(201).send(result.rows[0]);
   });
@@ -302,6 +426,392 @@ export function createApp(config: AppConfig, database: Database) {
         return reply.code(409).send({ error: "connection_in_use" });
       }
       throw error;
+    }
+  });
+
+  app.get("/v1/tiendanube/capabilities", async () => tiendanubeCapabilities);
+
+  app.post("/v1/tiendanube/connections/:id/validate", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    try {
+      const { client, connection } = await tiendanubeConnections.client(id);
+      const store = await client.getStore(AbortSignal.timeout(30_000));
+      if (String(store.id) !== String(connection.config.storeId)) {
+        await database.query(
+          "UPDATE connections SET status = 'error', updated_at = now() WHERE id = $1",
+          [id]
+        );
+        return reply.code(409).send({ error: "tiendanube_store_id_mismatch" });
+      }
+      await database.query(
+        "UPDATE connections SET status = 'connected', updated_at = now() WHERE id = $1",
+        [id]
+      );
+      return { connectionId: id, status: "connected", store: safeStoreContext(store) };
+    } catch (error) {
+      await database.query(
+        "UPDATE connections SET status = 'error', updated_at = now() WHERE id = $1 AND provider = 'tiendanube'",
+        [id]
+      );
+      throw error;
+    }
+  });
+
+  app.get("/v1/tiendanube/connections/:id/resources/:resource", async (request) => {
+    const { id, resource } = z.object({
+      id: z.string().uuid(),
+      resource: tiendanubeResourceSchema
+    }).parse(request.params);
+    const filters = z.record(z.string(), z.string()).parse(request.query ?? {});
+    const { client } = await tiendanubeConnections.client(id);
+    const page = await client.list(resource, filters, AbortSignal.timeout(60_000));
+    return {
+      resource,
+      items: page.items,
+      page: {
+        totalCount: page.totalCount,
+        hasNext: Boolean(page.nextUrl),
+        rateLimit: page.rateLimit
+      }
+    };
+  });
+
+  app.get("/v1/tiendanube/sync-runs", async (request) => {
+    const query = z.object({ connectionId: z.string().uuid().optional() }).parse(request.query ?? {});
+    const result = query.connectionId
+      ? await database.query(
+          "SELECT * FROM tiendanube_sync_runs WHERE connection_id = $1 ORDER BY created_at DESC",
+          [query.connectionId]
+        )
+      : await database.query("SELECT * FROM tiendanube_sync_runs ORDER BY created_at DESC");
+    return { syncRuns: result.rows };
+  });
+
+  app.get("/v1/tiendanube/sync-runs/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query("SELECT * FROM tiendanube_sync_runs WHERE id = $1", [id]);
+    if (!result.rowCount) return reply.code(404).send({ error: "tiendanube_sync_not_found" });
+    return { syncRun: result.rows[0] };
+  });
+
+  app.post("/v1/tiendanube/sync-runs", async (request, reply) => {
+    const body = createTiendanubeSyncSchema.parse(request.body);
+    await tiendanubeConnections.get(body.connectionId);
+    const definition = listResourceDefinition(body.resource);
+    const invalidFilters = Object.keys(body.filters).filter((key) =>
+      ![...definition.filters, "page", "per_page"].includes(key)
+    );
+    if (invalidFilters.length) {
+      return reply.code(400).send({ error: "filter_not_allowed", filters: invalidFilters });
+    }
+    if (body.resource === "customers" && "q" in body.filters) {
+      return reply.code(400).send({ error: "sync_filter_may_contain_pii", filter: "q" });
+    }
+    const id = randomUUID();
+    const result = await database.query(
+      `INSERT INTO tiendanube_sync_runs (id, connection_id, resource, status, filters, max_pages)
+       VALUES ($1, $2, $3, 'queued', $4, $5) RETURNING *`,
+      [id, body.connectionId, body.resource, body.filters, body.maxPages]
+    );
+    await enqueueTiendanubeSync(id);
+    return reply.code(202).send({ syncRun: result.rows[0], timeoutMs: 600_000 });
+  });
+
+  app.post("/v1/tiendanube/sync-runs/:id/cancel", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query(
+      `UPDATE tiendanube_sync_runs SET cancellation_requested = true, updated_at = now()
+       WHERE id = $1 AND status IN ('queued', 'running') RETURNING *`,
+      [id]
+    );
+    if (!result.rowCount) {
+      const existing = await database.query("SELECT * FROM tiendanube_sync_runs WHERE id = $1", [id]);
+      if (!existing.rowCount) return reply.code(404).send({ error: "tiendanube_sync_not_found" });
+      return { syncRun: existing.rows[0] };
+    }
+    await enqueueTiendanubeSync(id);
+    return reply.code(202).send({ syncRun: result.rows[0] });
+  });
+
+  app.delete("/v1/tiendanube/sync-runs/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query(
+      `DELETE FROM tiendanube_sync_runs WHERE id = $1
+       AND status IN ('completed', 'failed', 'cancelled') RETURNING id`,
+      [id]
+    );
+    if (!result.rowCount) return reply.code(409).send({ error: "tiendanube_sync_not_terminal" });
+    return reply.code(204).send();
+  });
+
+  app.put("/v1/tiendanube/connections/:id/project-link", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = linkTiendanubeProjectSchema.parse(request.body);
+    await tiendanubeConnections.get(id);
+    const project = await database.query<ProjectRow>("SELECT * FROM projects WHERE id = $1", [body.projectId]);
+    if (!project.rowCount) return reply.code(404).send({ error: "project_not_found" });
+    const result = await database.query(
+      `INSERT INTO tiendanube_project_links (connection_id, project_id)
+       VALUES ($1, $2)
+       ON CONFLICT (connection_id) DO UPDATE SET project_id = EXCLUDED.project_id, updated_at = now()
+       RETURNING *`,
+      [id, body.projectId]
+    );
+    return { link: result.rows[0] };
+  });
+
+  app.get("/v1/tiendanube/connections/:id/context", async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const { client } = await tiendanubeConnections.client(id);
+    const store = await client.getStore(AbortSignal.timeout(30_000));
+    const link = await database.query<ProjectRow & { project_id: string }>(
+      `SELECT p.*, l.project_id FROM tiendanube_project_links l
+       JOIN projects p ON p.id = l.project_id WHERE l.connection_id = $1`,
+      [id]
+    );
+    const project = link.rows[0];
+    const projectContext = project
+      ? {
+          project: serializeProject(project),
+          inspection: (await gitInspector.inspectRelative(project.relative_path)).inspection
+        }
+      : null;
+    return { store: safeStoreContext(store), project: projectContext };
+  });
+
+  app.get("/v1/tiendanube/proposals", async (request) => {
+    const query = z.object({ connectionId: z.string().uuid().optional() }).parse(request.query ?? {});
+    const result = query.connectionId
+      ? await database.query(
+          "SELECT * FROM tiendanube_change_proposals WHERE connection_id = $1 ORDER BY created_at DESC",
+          [query.connectionId]
+        )
+      : await database.query("SELECT * FROM tiendanube_change_proposals ORDER BY created_at DESC");
+    return { proposals: result.rows };
+  });
+
+  app.post("/v1/tiendanube/proposals", async (request, reply) => {
+    const body = createTiendanubeProposalSchema.parse(request.body);
+    await tiendanubeConnections.get(body.connectionId);
+    if (containsSensitiveKey(body.payload)) {
+      return reply.code(400).send({ error: "proposal_contains_sensitive_data" });
+    }
+    const hash = proposalHash({
+      resource: body.resource,
+      operation: body.operation,
+      resourceId: body.resourceId,
+      payload: body.payload
+    });
+    const result = await database.query(
+      `INSERT INTO tiendanube_change_proposals (
+         id, connection_id, resource, operation, resource_id, payload, status, review_hash
+       ) VALUES ($1, $2, $3, $4, $5, $6, 'review', $7) RETURNING *`,
+      [randomUUID(), body.connectionId, body.resource, body.operation, body.resourceId, body.payload, hash]
+    );
+    return reply.code(201).send({ proposal: result.rows[0] });
+  });
+
+  app.patch("/v1/tiendanube/proposals/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = updateTiendanubeProposalSchema.parse(request.body);
+    if (containsSensitiveKey(body.payload)) {
+      return reply.code(400).send({ error: "proposal_contains_sensitive_data" });
+    }
+    const current = await database.query<{
+      resource: TiendanubeWritableResource;
+      operation: "create" | "update" | "delete";
+      resource_id: string | null;
+    }>(
+      `SELECT resource, operation, resource_id FROM tiendanube_change_proposals
+       WHERE id = $1 AND status IN ('review', 'approved')`,
+      [id]
+    );
+    if (!current.rowCount) return reply.code(409).send({ error: "proposal_not_editable" });
+    const proposal = current.rows[0]!;
+    if (proposal.operation === "delete" && Object.keys(body.payload).length) {
+      return reply.code(400).send({ error: "delete_payload_not_allowed" });
+    }
+    const hash = proposalHash({
+      resource: proposal.resource,
+      operation: proposal.operation,
+      resourceId: proposal.resource_id,
+      payload: body.payload
+    });
+    const result = await database.query(
+      `UPDATE tiendanube_change_proposals
+       SET payload = $2, status = 'review', review_hash = $3, approved_hash = NULL,
+           approved_at = NULL, reviewed_at = now(), updated_at = now()
+       WHERE id = $1 RETURNING *`,
+      [id, body.payload, hash]
+    );
+    return { proposal: result.rows[0] };
+  });
+
+  app.post("/v1/tiendanube/proposals/:id/approve", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = reviewHashSchema.parse(request.body);
+    const result = await database.query(
+      `UPDATE tiendanube_change_proposals
+       SET status = 'approved', approved_hash = review_hash, approved_at = now(), updated_at = now()
+       WHERE id = $1 AND status = 'review' AND review_hash = $2 RETURNING *`,
+      [id, body.reviewHash]
+    );
+    if (!result.rowCount) return reply.code(409).send({ error: "proposal_review_hash_mismatch" });
+    return { proposal: result.rows[0] };
+  });
+
+  app.post("/v1/tiendanube/proposals/:id/reject", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query(
+      `UPDATE tiendanube_change_proposals
+       SET status = 'rejected', approved_hash = NULL, updated_at = now()
+       WHERE id = $1 AND status IN ('review', 'approved') RETURNING *`,
+      [id]
+    );
+    if (!result.rowCount) return reply.code(409).send({ error: "proposal_not_rejectable" });
+    return { proposal: result.rows[0] };
+  });
+
+  app.post("/v1/tiendanube/proposals/:id/execute", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const claimed = await database.query<{
+      id: string;
+      connection_id: string;
+      resource: TiendanubeWritableResource;
+      operation: "create" | "update" | "delete";
+      resource_id: string | null;
+      payload: Record<string, unknown>;
+      review_hash: string;
+      approved_hash: string;
+    }>(
+      `UPDATE tiendanube_change_proposals SET status = 'executing', updated_at = now()
+       WHERE id = $1 AND status = 'approved' AND approved_hash = review_hash RETURNING *`,
+      [id]
+    );
+    if (!claimed.rowCount) return reply.code(409).send({ error: "proposal_not_approved" });
+    const proposal = claimed.rows[0]!;
+    try {
+      const { client, connection } = await tiendanubeConnections.client(proposal.connection_id);
+      if (connection.status !== "connected") {
+        throw new TiendanubeConnectionError("tiendanube_connection_not_validated", "Valida la conexion antes de escribir");
+      }
+      const remote = await client.write(
+        proposal.resource,
+        proposal.operation,
+        proposal.resource_id,
+        proposal.payload,
+        AbortSignal.timeout(60_000)
+      );
+      const safeResult = {
+        id: typeof remote.id === "number" || typeof remote.id === "string" ? remote.id : proposal.resource_id,
+        deleted: remote.deleted === true
+      };
+      const result = await database.query(
+        `UPDATE tiendanube_change_proposals
+         SET status = 'completed', result = $2, executed_at = now(), updated_at = now()
+         WHERE id = $1 RETURNING *`,
+        [id, safeResult]
+      );
+      return { proposal: result.rows[0] };
+    } catch (error) {
+      const sanitized = error instanceof TiendanubeApiError
+        ? { code: error.code, status: error.status, retryable: error.retryable }
+        : error instanceof TiendanubeConnectionError
+          ? { code: error.code, retryable: false }
+          : { code: "proposal_execution_failed", retryable: false };
+      await database.query(
+        `UPDATE tiendanube_change_proposals
+         SET status = 'failed', error = $2, executed_at = now(), updated_at = now() WHERE id = $1`,
+        [id, sanitized]
+      );
+      throw error;
+    }
+  });
+
+  app.delete("/v1/tiendanube/proposals/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query(
+      `DELETE FROM tiendanube_change_proposals WHERE id = $1
+       AND status IN ('completed', 'rejected', 'failed') RETURNING id`,
+      [id]
+    );
+    if (!result.rowCount) return reply.code(409).send({ error: "proposal_not_terminal" });
+    return reply.code(204).send();
+  });
+
+  app.post("/v1/tiendanube/connections/:id/oauth/start", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const connection = await tiendanubeConnections.get(id);
+    if (connection.config.authMode !== "oauth" || typeof connection.config.appId !== "string") {
+      return reply.code(409).send({ error: "tiendanube_oauth_not_configured" });
+    }
+    const state = randomBytes(32).toString("base64url");
+    const stateHash = createHash("sha256").update(state).digest("hex");
+    await database.query(
+      `INSERT INTO tiendanube_oauth_states (id, connection_id, state_hash, expires_at)
+       VALUES ($1, $2, $3, now() + interval '5 minutes')`,
+      [randomUUID(), id, stateHash]
+    );
+    const authorizationUrl = new URL(`https://www.tiendanube.com/apps/${connection.config.appId}/authorize`);
+    authorizationUrl.searchParams.set("state", state);
+    return {
+      authorizationUrl: authorizationUrl.toString(),
+      callbackUrl: `http://127.0.0.1:${config.apiPort}/oauth/tiendanube/callback`,
+      expiresInSeconds: 300
+    };
+  });
+
+  app.get("/oauth/tiendanube/callback", async (request, reply) => {
+    const query = z.object({
+      state: z.string().min(20).max(200),
+      code: z.string().min(1).max(500)
+    }).parse(request.query);
+    const stateHash = createHash("sha256").update(query.state).digest("hex");
+    const claimed = await database.query<{ connection_id: string }>(
+      `UPDATE tiendanube_oauth_states SET consumed_at = now()
+       WHERE state_hash = $1 AND consumed_at IS NULL AND expires_at > now()
+       RETURNING connection_id`,
+      [stateHash]
+    );
+    if (!claimed.rowCount) return reply.code(400).send({ error: "oauth_state_invalid_or_expired" });
+    const connection = await tiendanubeConnections.get(claimed.rows[0]!.connection_id);
+    if (!connection.encrypted_secrets || typeof connection.config.appId !== "string") {
+      return reply.code(409).send({ error: "tiendanube_oauth_not_configured" });
+    }
+    let localSecrets: Record<string, string>;
+    try {
+      localSecrets = vault.decrypt(connection.encrypted_secrets, `connection:${connection.id}`);
+    } catch {
+      return reply.code(409).send({ error: "tiendanube_credentials_invalid" });
+    }
+    if (!localSecrets.clientSecret) {
+      return reply.code(409).send({ error: "tiendanube_client_secret_required" });
+    }
+    try {
+      const token = await exchangeTiendanubeCode({
+        appId: connection.config.appId,
+        clientSecret: localSecrets.clientSecret,
+        code: query.code,
+        signal: AbortSignal.timeout(30_000)
+      });
+      const encrypted = vault.encrypt(
+        { clientSecret: localSecrets.clientSecret, accessToken: token.accessToken },
+        `connection:${connection.id}`
+      );
+      const nextConfig = {
+        ...connection.config,
+        storeId: token.userId,
+        scopes: token.scopes
+      };
+      await database.query(
+        `UPDATE connections SET status = 'connected', config = $2, encrypted_secrets = $3, updated_at = now()
+         WHERE id = $1`,
+        [connection.id, nextConfig, encrypted]
+      );
+      return { status: "connected", connectionId: connection.id, storeId: token.userId };
+    } catch {
+      await database.query("UPDATE connections SET status = 'error', updated_at = now() WHERE id = $1", [connection.id]);
+      return reply.code(502).send({ error: "tiendanube_oauth_exchange_failed" });
     }
   });
 
@@ -896,6 +1406,16 @@ export function createApp(config: AppConfig, database: Database) {
     return { ...task.rows[0], events: events.rows };
   });
 
+  app.delete("/v1/tasks/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query(
+      `DELETE FROM tasks WHERE id = $1 AND status IN ('completed', 'failed', 'cancelled') RETURNING id`,
+      [id]
+    );
+    if (!result.rowCount) return reply.code(409).send({ error: "task_not_terminal_or_missing" });
+    return reply.code(204).send();
+  });
+
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof z.ZodError) {
       return reply.code(400).send({ error: "invalid_request", issues: error.issues });
@@ -909,6 +1429,20 @@ export function createApp(config: AppConfig, database: Database) {
     }
     if (error instanceof PlanValidationError) {
       return reply.code(400).send({ error: error.code, message: error.message });
+    }
+    if (error instanceof TiendanubeConnectionError) {
+      const status = error.code === "tiendanube_connection_not_found" ? 404 : 409;
+      return reply.code(status).send({ error: error.code, message: error.message });
+    }
+    if (error instanceof TiendanubeApiError) {
+      const status = error.status && [401, 402, 403].includes(error.status) ? 424
+        : error.retryable ? 502 : 400;
+      return reply.code(status).send({
+        error: error.code,
+        upstreamStatus: error.status,
+        retryable: error.retryable,
+        rateLimit: error.rateLimit
+      });
     }
     app.log.error(error);
     return reply.code(500).send({ error: "internal_error" });

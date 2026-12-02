@@ -102,6 +102,35 @@ perfiles OpenAI ya se pueden registrar, pero su invocacion permanece desactivada
 hasta conectar una credencial local y autorizar una prueba externa. No se hace
 ninguna llamada a servicios de IA durante el smoke test.
 
+## Conexion Tiendanube
+
+Tiendanube se conecta por dispositivo mediante token manual o el flujo OAuth de
+una aplicacion Partner. El token y el `clientSecret` se cifran localmente; la
+configuracion exportable conserva solo el ID de tienda, identificacion de la app,
+scopes conocidos y la obligacion de reconectar.
+
+El adaptador usa exclusivamente la Admin API estable `2025-03`, exige un
+`User-Agent` con contacto y permite lecturas tipadas de tienda, productos,
+categorias, clientes, pedidos y paginas. Los filtros, IDs y enlaces de paginacion
+se validan contra allowlists; `429` y errores temporales se reintentan de forma
+acotada.
+
+Las cargas completas se ejecutan en una cola separada con timeout de 10 minutos.
+PostgreSQL guarda conteos, paginas, checkpoint y rate limit, pero no conserva los
+cuerpos de clientes ni pedidos. Los webhooks entrantes permanecen deshabilitados
+porque Tiendanube exige HTTPS publico y esta aplicacion solo escucha en localhost.
+
+Los cambios de productos, categorias o paginas siguen este ciclo:
+
+```text
+review -> approved -> executing -> completed
+```
+
+Editar una propuesta invalida su aprobacion. Ejecutarla es una accion separada,
+requiere una conexion previamente validada y deja una auditoria reducida. El
+contexto de tema combina `current_theme` de la tienda con la inspeccion del
+proyecto Git local vinculado; no publica ni sincroniza archivos del tema.
+
 ## Servicios
 
 - `api`: configuracion, conexiones, catalogo, tareas y exportacion segura.
@@ -117,10 +146,10 @@ con permisos por herramienta en una fase posterior.
 
 ## Estado del producto
 
-La base implementa infraestructura local, catalogo de conectores/agentes/herramientas,
-almacenamiento cifrado de secretos, exportacion sin credenciales, proyectos Git,
-worktrees privados y un motor DAG con perfiles de proveedor, permisos, revision,
-presupuestos, reintentos, cancelacion y eventos. Los adaptadores OAuth/API de
-Tiendanube, Search Console, Figma y Ubersuggest, asi como la ejecucion real de
-OpenAI, todavia no realizan operaciones externas.
+La base implementa infraestructura local, secretos cifrados, proyectos/worktrees
+Git, orquestacion DAG y un adaptador Tiendanube con token/OAuth, lectura segura,
+sincronizacion saliente, contexto de tema y propuestas de escritura aprobables.
+Las operaciones reales solo ocurren cuando el usuario conecta y valida su propia
+tienda; el QA no usa credenciales ni modifica servicios externos. Search Console,
+Figma, Ubersuggest y la ejecucion real de OpenAI siguen pendientes.
 

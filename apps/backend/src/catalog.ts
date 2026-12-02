@@ -22,10 +22,17 @@ export const connectors: ConnectorDefinition[] = [
     auth: "manual-or-oauth",
     localOnly: true,
     fields: [
+      { key: "authMode", label: "Modo de conexion", secret: false, required: true, help: "Token manual u OAuth de Partner." },
       { key: "storeId", label: "ID de tienda", secret: false, required: true, help: "Identificador numerico de la tienda." },
-      { key: "accessToken", label: "Token de acceso", secret: true, required: true, help: "Se cifra localmente y nunca se exporta." }
+      { key: "userAgent", label: "Identificacion de la app", secret: false, required: true, help: "Nombre y contacto exigidos por Tiendanube." },
+      { key: "accessToken", label: "Token de acceso", secret: true, required: false, help: "Requerido en modo manual; se cifra localmente." },
+      { key: "appId", label: "ID de aplicacion", secret: false, required: false, help: "Requerido para OAuth de Partner." },
+      { key: "clientSecret", label: "Client secret", secret: true, required: false, help: "Requerido para OAuth; nunca se exporta." }
     ],
-    capabilities: ["catalog.read", "customers.read", "orders.read", "storefront.read", "storefront.write"]
+    capabilities: [
+      "store.read", "products.read", "categories.read", "customers.read", "orders.read", "pages.read",
+      "sync.poll", "theme.context", "products.propose", "categories.propose", "pages.propose"
+    ]
   },
   {
     id: "google-search-console",
@@ -69,7 +76,7 @@ export const connectors: ConnectorDefinition[] = [
 
 export const agents = [
   { id: "orchestrator", name: "Orquestador", capabilities: ["tasks.plan", "tasks.delegate", "reports.create"], tools: ["context.read", "run.summarize"] },
-  { id: "tiendanube-builder", name: "Constructor Tiendanube", capabilities: ["storefront.read", "storefront.propose", "storefront.write"], tools: ["context.read", "project.inspect", "workspace.propose"] },
+  { id: "tiendanube-builder", name: "Constructor Tiendanube", capabilities: ["storefront.read", "storefront.propose", "storefront.write"], tools: ["context.read", "tiendanube.read", "project.inspect", "workspace.propose", "tiendanube.propose"] },
   { id: "seo", name: "SEO e indexacion", capabilities: ["seo.audit", "schema.audit", "url-inspection.read"], tools: ["context.read", "seo.inspect"] },
   { id: "performance", name: "Rendimiento", capabilities: ["performance.audit", "network.inspect"], tools: ["context.read", "performance.inspect"] },
   { id: "figma", name: "Figma a Tiendanube", capabilities: ["figma.read", "storefront.propose"], tools: ["context.read", "figma.inspect", "workspace.propose"] },
@@ -86,7 +93,9 @@ export const tools = [
   { id: "figma.inspect", risk: "read", approval: "never" },
   { id: "diff.inspect", risk: "read", approval: "never" },
   { id: "qa.inspect", risk: "read", approval: "never" },
+  { id: "tiendanube.read", risk: "external-read", approval: "never" },
   { id: "workspace.propose", risk: "write-private", approval: "step" },
-  { id: "report.propose", risk: "write-private", approval: "step" }
+  { id: "report.propose", risk: "write-private", approval: "step" },
+  { id: "tiendanube.propose", risk: "external-write-proposal", approval: "step" }
 ] as const;
 

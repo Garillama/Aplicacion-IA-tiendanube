@@ -2,6 +2,7 @@ import { Queue } from "bullmq";
 
 export const TASK_QUEUE = "local-agent-tasks";
 export const ORCHESTRATION_QUEUE = "local-orchestration-runs";
+export const TIENDANUBE_SYNC_QUEUE = "local-tiendanube-sync";
 
 export function redisConnectionFromUrl(redisUrl: string) {
   const url = new URL(redisUrl);
@@ -20,5 +21,9 @@ export function createTaskQueue(redisUrl: string) {
 
 export function createOrchestrationQueue(redisUrl: string) {
   return new Queue(ORCHESTRATION_QUEUE, { connection: redisConnectionFromUrl(redisUrl) });
+}
+
+export function createTiendanubeSyncQueue(redisUrl: string) {
+  return new Queue(TIENDANUBE_SYNC_QUEUE, { connection: redisConnectionFromUrl(redisUrl) });
 }
 

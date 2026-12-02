@@ -34,6 +34,9 @@ let connectionId;
 let projectId;
 let workspaceId;
 let providerProfileId;
+let tiendanubeProposalId;
+let oauthConnectionId;
+let taskId;
 const orchestrationRunIds = new Set();
 
 async function gitSnapshot() {
@@ -120,7 +123,11 @@ try {
     body: JSON.stringify({
       provider: "tiendanube",
       label: `smoke-${marker}`,
-      config: { storeId: "smoke-store" },
+      config: {
+        authMode: "manual",
+        storeId: "123456",
+        userAgent: "Aplicacion IA smoke (smoke@example.test)"
+      },
       secrets: { accessToken: temporarySecret }
     })
   }));
@@ -132,6 +139,77 @@ try {
   const listedConnection = listed.payload.connections.find((item) => item.id === connectionId);
   assert(listedConnection?.has_secrets === true, "La conexion no confirma secreto cifrado");
   assert(!JSON.stringify(listed.payload).includes(temporarySecret), "El listado filtro el secreto");
+
+  const tiendanubeCapabilities = await json(await fetch(`${baseUrl}/v1/tiendanube/capabilities`, {
+    headers: authHeaders
+  }));
+  assert(tiendanubeCapabilities.payload.apiVersion === "2025-03", "Version Tiendanube inesperada");
+  assert(tiendanubeCapabilities.payload.inboundWebhooks === false, "Se habilitaron webhooks publicos");
+
+  const proposalCreated = await json(await fetch(`${baseUrl}/v1/tiendanube/proposals`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      connectionId,
+      resource: "products",
+      operation: "update",
+      resourceId: "123",
+      payload: { name: { es: "Propuesta smoke" } }
+    })
+  }));
+  assert(proposalCreated.response.status === 201, "No se creo propuesta Tiendanube");
+  tiendanubeProposalId = proposalCreated.payload.proposal.id;
+  const proposalHash = proposalCreated.payload.proposal.review_hash;
+  const proposalApproved = await json(await fetch(`${baseUrl}/v1/tiendanube/proposals/${tiendanubeProposalId}/approve`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ reviewHash: proposalHash })
+  }));
+  assert(proposalApproved.payload.proposal.status === "approved", "No se aprobo propuesta Tiendanube");
+  const proposalChanged = await json(await fetch(`${baseUrl}/v1/tiendanube/proposals/${tiendanubeProposalId}`, {
+    method: "PATCH",
+    headers: jsonHeaders,
+    body: JSON.stringify({ payload: { name: { es: "Propuesta modificada" } } })
+  }));
+  assert(proposalChanged.payload.proposal.status === "review", "El cambio no invalido la aprobacion Tiendanube");
+  assert(proposalChanged.payload.proposal.approved_hash === null, "Persistio un hash aprobado obsoleto");
+  const proposalRejected = await json(await fetch(`${baseUrl}/v1/tiendanube/proposals/${tiendanubeProposalId}/reject`, {
+    method: "POST", headers: authHeaders
+  }));
+  assert(proposalRejected.payload.proposal.status === "rejected", "No se rechazo la propuesta Tiendanube");
+  const deletedProposal = await fetch(`${baseUrl}/v1/tiendanube/proposals/${tiendanubeProposalId}`, {
+    method: "DELETE", headers: authHeaders
+  });
+  assert(deletedProposal.status === 204, "No se limpio propuesta Tiendanube");
+  tiendanubeProposalId = undefined;
+
+  const oauthConnection = await json(await fetch(`${baseUrl}/v1/connections`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      provider: "tiendanube",
+      label: `smoke-oauth-${marker}`,
+      config: {
+        authMode: "oauth",
+        appId: "12345",
+        userAgent: "Aplicacion IA smoke (smoke@example.test)"
+      },
+      secrets: { clientSecret: `oauth-${temporarySecret}` }
+    })
+  }));
+  assert(oauthConnection.response.status === 201, "No se creo conexion OAuth temporal");
+  oauthConnectionId = oauthConnection.payload.id;
+  const oauthStart = await json(await fetch(`${baseUrl}/v1/tiendanube/connections/${oauthConnectionId}/oauth/start`, {
+    method: "POST", headers: authHeaders
+  }));
+  assert(oauthStart.payload.authorizationUrl.startsWith("https://www.tiendanube.com/apps/12345/authorize?"), "URL OAuth invalida");
+  assert(oauthStart.payload.callbackUrl.startsWith("http://127.0.0.1:"), "Callback OAuth no es local");
+  assert(!JSON.stringify(oauthStart.payload).includes(temporarySecret), "OAuth expuso un secreto");
+  const deletedOauthConnection = await fetch(`${baseUrl}/v1/connections/${oauthConnectionId}`, {
+    method: "DELETE", headers: authHeaders
+  });
+  assert(deletedOauthConnection.status === 204, "No se limpio conexion OAuth temporal");
+  oauthConnectionId = undefined;
 
   const createdProfile = await json(await fetch(`${baseUrl}/v1/provider-profiles`, {
     method: "POST",
@@ -358,6 +436,7 @@ try {
     body: JSON.stringify({ agentId: "orchestrator", input: { smoke: true } })
   }));
   assert(queued.response.status === 202, "No se pudo encolar la tarea");
+  taskId = queued.payload.id;
 
   let task;
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -368,6 +447,9 @@ try {
   }
   assert(task?.status === "completed", `La tarea termino con estado ${task?.status ?? "desconocido"}`);
   assert(task.events.some((event) => event.event_type === "completed"), "Falta evento completed");
+  const deletedTask = await fetch(`${baseUrl}/v1/tasks/${taskId}`, { method: "DELETE", headers: authHeaders });
+  assert(deletedTask.status === 204, "No se limpio la tarea temporal");
+  taskId = undefined;
 
   const afterGit = await gitSnapshot();
   assert(afterGit.head === beforeGit.head, "La inspeccion modifico HEAD");
@@ -379,6 +461,9 @@ try {
       "health",
       "local-auth",
       "encrypted-connection",
+      "tiendanube-local-connection-and-capabilities",
+      "tiendanube-proposal-approval-invalidation",
+      "tiendanube-oauth-state",
       "secret-free-export",
       "read-only-git-project",
       "isolated-git-workspace",
@@ -392,6 +477,20 @@ try {
     ]
   }));
 } finally {
+  if (taskId) {
+    await fetch(`${baseUrl}/v1/tasks/${taskId}`, { method: "DELETE", headers: authHeaders });
+  }
+  if (tiendanubeProposalId) {
+    await fetch(`${baseUrl}/v1/tiendanube/proposals/${tiendanubeProposalId}/reject`, {
+      method: "POST", headers: authHeaders
+    });
+    await fetch(`${baseUrl}/v1/tiendanube/proposals/${tiendanubeProposalId}`, {
+      method: "DELETE", headers: authHeaders
+    });
+  }
+  if (oauthConnectionId) {
+    await fetch(`${baseUrl}/v1/connections/${oauthConnectionId}`, { method: "DELETE", headers: authHeaders });
+  }
   for (const runId of orchestrationRunIds) {
     await fetch(`${baseUrl}/v1/orchestration-runs/${runId}`, { method: "DELETE", headers: authHeaders });
   }

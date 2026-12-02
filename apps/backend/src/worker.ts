@@ -2,12 +2,14 @@ import { Worker } from "bullmq";
 import { loadConfig } from "./config.js";
 import { createDatabase, runMigrations } from "./database.js";
 import { OrchestrationEngine } from "./orchestration-engine.js";
-import { ORCHESTRATION_QUEUE, redisConnectionFromUrl, TASK_QUEUE } from "./queue.js";
+import { ORCHESTRATION_QUEUE, redisConnectionFromUrl, TASK_QUEUE, TIENDANUBE_SYNC_QUEUE } from "./queue.js";
+import { TiendanubeSyncEngine } from "./tiendanube-sync-engine.js";
 
 const config = loadConfig();
 const database = createDatabase(config.databaseUrl);
 await runMigrations(database);
 const orchestrationEngine = new OrchestrationEngine(database);
+const tiendanubeSyncEngine = new TiendanubeSyncEngine(database, config.localEncryptionKey);
 
 async function executeTask(taskId: string, signal: AbortSignal) {
   const taskResult = await database.query("SELECT * FROM tasks WHERE id = $1", [taskId]);
@@ -92,8 +94,24 @@ orchestrationWorker.on("failed", (job, error) => {
   console.error(`Orquestacion ${job?.data.runId ?? "desconocida"} fallo:`, error.message);
 });
 
+const tiendanubeSyncWorker = new Worker(
+  TIENDANUBE_SYNC_QUEUE,
+  async (job) => {
+    await tiendanubeSyncEngine.execute(String(job.data.syncId));
+  },
+  {
+    connection: redisConnectionFromUrl(config.redisUrl),
+    concurrency: 1,
+    lockDuration: 600_000
+  }
+);
+
+tiendanubeSyncWorker.on("failed", (job, error) => {
+  console.error(`Sync Tiendanube ${job?.data.syncId ?? "desconocida"} fallo:`, error.message);
+});
+
 const shutdown = async () => {
-  await Promise.all([worker.close(), orchestrationWorker.close()]);
+  await Promise.all([worker.close(), orchestrationWorker.close(), tiendanubeSyncWorker.close()]);
   await database.end();
 };
 
