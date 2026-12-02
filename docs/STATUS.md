@@ -11,15 +11,15 @@ dispositivo debe volver a conectar sus cuentas.
 ## Punto actual
 
 - Hito activo: `005-tiendanube`.
-- Estado: hito 004 cerrado; hito 005 pendiente de especificacion.
+- Estado: especificacion 005 activa; implementacion pendiente.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 15 pruebas, build, migracion limpia y smoke
   aprobados. El motor local ejecuta DAGs con perfiles mock, permisos, contexto,
   retry, timeout, presupuesto, gates, rechazo, cancelacion e idempotencia; no
   utilizo red externa y no dejo residuos ni secretos.
-- Tarea activa: especificar el alcance de la conexion local Tiendanube.
-- Siguiente accion exacta: crear SDD 005 con autenticacion, permisos, recursos
-  de solo lectura y gates para futuras escrituras antes de implementar adaptadores.
+- Tarea activa: implementar catalogo versionado y cliente HTTP Tiendanube.
+- Siguiente accion exacta: crear migracion 005 y probar el cliente con transporte
+  inyectado antes de conectarlo a rutas o credenciales reales.
 - Bloqueos: ninguno.
 - Ultimo commit remoto: `c7687b6`.
 
