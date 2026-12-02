@@ -22,7 +22,7 @@ dispositivo debe volver a conectar sus cuentas.
 - Siguiente accion exacta: instalar Rust estable con autorizacion del propietario,
   ejecutar `cargo fmt`, `cargo test`, `cargo check` y abrir la ventana Tauri.
 - Bloqueos: Rust, Cargo y rustup no estan instalados; WebKitGTK 4.1 si esta.
-- Ultimo commit funcional remoto: `9501b07`.
+- Ultimo commit funcional remoto: `1e15c15`.
 
 ## Hoja de ruta
 

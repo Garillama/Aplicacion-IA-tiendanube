@@ -31,7 +31,7 @@
 
 - [x] Actualizar README y `docs/STATUS.md`.
 - [x] Registrar evidencia, riesgos y pendientes.
-- [ ] Commit y push a `origin/main`.
+- [x] Commit y push a `origin/main` (`1e15c15`).
 
 ## Evidencia
 

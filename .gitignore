@@ -7,5 +7,6 @@ dist/
 artifacts/
 coverage/
 *.log
+*.tsbuildinfo
 .DS_Store
 
