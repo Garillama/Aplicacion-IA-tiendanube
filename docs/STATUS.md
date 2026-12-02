@@ -10,18 +10,18 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `005-tiendanube`.
-- Estado: especificacion 005 activa; implementacion pendiente.
+- Hito activo: `006-seo-search-console-ubersuggest`.
+- Estado: hito 005 cerrado; hito 006 pendiente de especificacion.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: check, 15 pruebas, build, migracion limpia y smoke
-  aprobados. El motor local ejecuta DAGs con perfiles mock, permisos, contexto,
-  retry, timeout, presupuesto, gates, rechazo, cancelacion e idempotencia; no
-  utilizo red externa y no dejo residuos ni secretos.
-- Tarea activa: implementar catalogo versionado y cliente HTTP Tiendanube.
-- Siguiente accion exacta: crear migracion 005 y probar el cliente con transporte
-  inyectado antes de conectarlo a rutas o credenciales reales.
+- Ultimo punto verificado: check, 27 pruebas, build, migracion limpia y smoke
+  aprobados. Tiendanube dispone de token manual/OAuth local, cliente estable
+  allowlist, lectura paginada, sync de 10 minutos sin cache PII, contexto de tema
+  y propuestas de escritura con hash/gate. QA no uso Internet ni tienda real.
+- Tarea activa: especificar SEO, Search Console y Ubersuggest.
+- Siguiente accion exacta: crear SDD 006 separando inventario URL, OAuth de
+  Search Console, clasificacion de indexacion y adaptador MCP de Ubersuggest.
 - Bloqueos: ninguno.
-- Ultimo commit remoto: `c7687b6`.
+- Ultimo commit remoto: `5bb183a`.
 
 ## Hoja de ruta
 
@@ -69,13 +69,14 @@ dispositivo debe volver a conectar sus cuentas.
 
 ### 005 — Tiendanube
 
-- [ ] Conexion local por token para desarrollo.
-- [ ] OAuth local cuando el flujo lo permita.
-- [ ] Inventario de capacidades y permisos de la API.
-- [ ] Lectura de tienda, productos, variantes, categorias, clientes y pedidos.
-- [ ] Webhooks o sincronizacion local controlada.
-- [ ] Escrituras con aprobacion y auditoria.
-- [ ] Contexto de temas y constructor de secciones/paginas.
+- [x] Conexion local por token para desarrollo.
+- [x] OAuth local condicionado a credenciales y callback de Partner.
+- [x] Inventario de capacidades, scopes, filtros y riesgos.
+- [x] Lectura de tienda, productos/variantes, categorias, clientes, pedidos y paginas.
+- [x] Sincronizacion local controlada; sin receptor de webhooks publico.
+- [x] Escrituras de productos/categorias/paginas con aprobacion y auditoria.
+- [x] Contexto `current_theme` vinculado al proyecto local.
+- [ ] Constructor visual de secciones; continua en el hito 007 con Figma.
 
 ### 006 — SEO, Google Search Console y Ubersuggest
 

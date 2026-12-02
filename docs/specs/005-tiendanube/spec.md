@@ -1,6 +1,6 @@
 # Especificacion 005 — Conexion local Tiendanube
 
-Estado: activa
+Estado: completada
 
 ## Problema
 
