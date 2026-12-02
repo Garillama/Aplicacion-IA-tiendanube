@@ -21,6 +21,16 @@ import {
   type TiendanubeWritableResource
 } from "./tiendanube-catalog.js";
 import { exchangeTiendanubeCode } from "./tiendanube-oauth.js";
+import { analyzeSeoUrl, applyGoogleInspection, parseSitemap } from "./seo-engine.js";
+import {
+  SEARCH_CONSOLE_SCOPE,
+  SearchConsoleClient,
+  SearchConsoleError,
+  createGooglePkce,
+  exchangeGoogleCode,
+  refreshGoogleToken
+} from "./search-console-client.js";
+import { UBERSUGGEST_MCP_ENDPOINT, UbersuggestMcpClient, UbersuggestMcpError } from "./ubersuggest-mcp.js";
 
 const createConnectionSchema = z.object({
   provider: z.string().min(1),
@@ -81,6 +91,54 @@ const createTiendanubeProposalSchema = z.object({
 const updateTiendanubeProposalSchema = z.object({
   payload: z.record(z.string(), z.unknown())
 });
+
+const createSeoAuditSchema = z.object({
+  baseUrl: z.string().url(),
+  tiendanubeConnectionId: z.string().uuid().nullable().default(null),
+  searchConsoleConnectionId: z.string().uuid().nullable().default(null),
+  urls: z.array(z.object({
+    url: z.string().min(1).max(2048),
+    source: z.string().min(1).max(50).default("manual"),
+    status: z.number().int().min(100).max(599).optional(),
+    html: z.string().max(2_000_000).optional(),
+    xRobotsTag: z.string().max(500).optional()
+  })).max(5_000).default([]),
+  sitemapXml: z.string().max(10_000_000).optional(),
+  sitemapUrl: z.string().url().optional()
+});
+
+const searchConsoleConfigSchema = z.object({
+  clientId: z.string().min(20).max(300),
+  authMode: z.literal("oauth-pkce").default("oauth-pkce")
+});
+
+const searchAnalyticsSchema = z.object({
+  siteUrl: z.string().min(1).max(500),
+  startDate: z.string(),
+  endDate: z.string(),
+  dimensions: z.array(z.string()).max(7).optional(),
+  type: z.string().max(30).optional(),
+  rowLimit: z.number().int().min(1).max(25_000).optional(),
+  startRow: z.number().int().min(0).max(1_000_000).optional(),
+  aggregationType: z.string().max(30).optional(),
+  dimensionFilterGroups: z.array(z.object({
+    groupType: z.literal("and").optional(),
+    filters: z.array(z.object({
+      dimension: z.string().min(1).max(30),
+      operator: z.string().min(1).max(30).optional(),
+      expression: z.string().min(1).max(500)
+    })).min(1).max(10)
+  })).max(10).optional()
+});
+
+const inspectUrlSchema = z.object({
+  siteUrl: z.string().min(1).max(500),
+  inspectionUrl: z.string().url(),
+  languageCode: z.string().default("es-MX"),
+  auditId: z.string().uuid().optional()
+});
+
+const ubersuggestSessionSchema = z.object({ accessToken: z.string().min(20).max(10_000) });
 
 const createTaskSchema = z.object({
   agentId: z.string().min(1),
@@ -323,6 +381,48 @@ export function createApp(config: AppConfig, database: Database) {
     });
   };
 
+  const getConnectorConnection = async (id: string, provider: string) => {
+    const result = await database.query<{
+      id: string; provider: string; status: string; config: Record<string, unknown>; encrypted_secrets: string | null;
+    }>("SELECT * FROM connections WHERE id = $1", [id]);
+    const connection = result.rows[0];
+    if (!connection || connection.provider !== provider) throw new TiendanubeConnectionError("connection_not_found", "Conexion inexistente");
+    return connection;
+  };
+
+  const getSearchConsoleClient = async (id: string) => {
+    const connection = await getConnectorConnection(id, "google-search-console");
+    if (!connection.encrypted_secrets || typeof connection.config.clientId !== "string") {
+      throw new SearchConsoleError("oauth_required", null);
+    }
+    const secrets = vault.decrypt(connection.encrypted_secrets, `connection:${id}`);
+    if (!secrets.accessToken || !secrets.refreshToken) throw new SearchConsoleError("oauth_required", null);
+    const expiresAt = typeof connection.config.expiresAt === "string" ? Date.parse(connection.config.expiresAt) : 0;
+    if (expiresAt <= Date.now() + 60_000) {
+      const refreshed = await refreshGoogleToken({
+        clientId: connection.config.clientId,
+        refreshToken: secrets.refreshToken,
+        signal: AbortSignal.timeout(30_000)
+      });
+      secrets.accessToken = refreshed.accessToken;
+      const nextConfig = { ...connection.config, expiresAt: new Date(Date.now() + refreshed.expiresIn * 1000).toISOString() };
+      const encrypted = vault.encrypt(secrets, `connection:${id}`);
+      await database.query(
+        "UPDATE connections SET config = $2, encrypted_secrets = $3, status = 'connected', updated_at = now() WHERE id = $1",
+        [id, nextConfig, encrypted]
+      );
+    }
+    return new SearchConsoleClient(secrets.accessToken);
+  };
+
+  const getUbersuggestClient = async (id: string) => {
+    const connection = await getConnectorConnection(id, "ubersuggest");
+    if (!connection.encrypted_secrets) throw new UbersuggestMcpError("oauth_required", 401);
+    const secrets = vault.decrypt(connection.encrypted_secrets, `connection:${id}`);
+    if (!secrets.accessToken) throw new UbersuggestMcpError("oauth_required", 401);
+    return new UbersuggestMcpClient(secrets.accessToken);
+  };
+
   const findRun = async (id: string): Promise<OrchestrationRunRow | null> => {
     const result = await database.query<OrchestrationRunRow>(
       "SELECT * FROM orchestration_runs WHERE id = $1",
@@ -400,6 +500,14 @@ export function createApp(config: AppConfig, database: Database) {
       } else {
         return reply.code(400).send({ error: "tiendanube_auth_mode_invalid" });
       }
+    } else if (body.provider === "google-search-console") {
+      normalizedConfig = searchConsoleConfigSchema.parse(body.config);
+      if (Object.keys(body.secrets).length) {
+        return reply.code(400).send({ error: "search_console_oauth_required" });
+      }
+    } else if (body.provider === "ubersuggest") {
+      if (Object.keys(body.secrets).length) return reply.code(400).send({ error: "ubersuggest_oauth_required" });
+      normalizedConfig = { authMode: "remote-mcp-oauth", endpoint: UBERSUGGEST_MCP_ENDPOINT };
     }
     const id = randomUUID();
     const encryptedSecrets = Object.keys(body.secrets).length
@@ -813,6 +921,294 @@ export function createApp(config: AppConfig, database: Database) {
       await database.query("UPDATE connections SET status = 'error', updated_at = now() WHERE id = $1", [connection.id]);
       return reply.code(502).send({ error: "tiendanube_oauth_exchange_failed" });
     }
+  });
+
+  app.get("/v1/seo/audits", async () => {
+    const result = await database.query("SELECT * FROM seo_audits ORDER BY created_at DESC");
+    return { audits: result.rows };
+  });
+
+  app.post("/v1/seo/audits", async (request, reply) => {
+    const body = createSeoAuditSchema.parse(request.body);
+    const base = new URL(body.baseUrl);
+    if (!/^https?:$/u.test(base.protocol) || base.username || base.password) {
+      return reply.code(400).send({ error: "invalid_base_url" });
+    }
+    base.hash = "";
+    base.search = "";
+    base.pathname = "/";
+    const candidates = [...body.urls];
+    if (body.sitemapXml) {
+      const sitemapUrl = body.sitemapUrl ?? new URL("sitemap.xml", base).toString();
+      for (const url of parseSitemap(body.sitemapXml, sitemapUrl)) candidates.push({ url, source: "sitemap" });
+    }
+    if (!candidates.length) return reply.code(400).send({ error: "seo_urls_required" });
+    const analyses = new Map<string, ReturnType<typeof analyzeSeoUrl>>();
+    for (const candidate of candidates) {
+      const analysis = analyzeSeoUrl({
+        url: candidate.url,
+        baseUrl: base.toString(),
+        sources: [candidate.source],
+        ...(candidate.status === undefined ? {} : { status: candidate.status }),
+        ...(candidate.html === undefined ? {} : { html: candidate.html }),
+        ...(candidate.xRobotsTag === undefined ? {} : { xRobotsTag: candidate.xRobotsTag })
+      });
+      const existing = analyses.get(analysis.url);
+      if (existing) {
+        const sources = new Set([...(existing.evidence.sources as string[]), candidate.source]);
+        existing.evidence.sources = [...sources];
+      } else analyses.set(analysis.url, analysis);
+    }
+    const id = randomUUID();
+    const counts = { indexar: 0, no_indexar: 0, corregir: 0, revisar: 0 };
+    for (const analysis of analyses.values()) counts[analysis.recommendation] += 1;
+    const summary = { total: analyses.size, recommendations: counts, generatedAt: new Date().toISOString() };
+    const client = await database.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO seo_audits (
+           id, tiendanube_connection_id, search_console_connection_id, base_url, status, summary, finished_at
+         ) VALUES ($1, $2, $3, $4, 'completed', $5, now())`,
+        [id, body.tiendanubeConnectionId, body.searchConsoleConnectionId, base.toString(), JSON.stringify(summary)]
+      );
+      for (const analysis of analyses.values()) {
+        await client.query(
+          `INSERT INTO seo_url_records (
+             id, audit_id, url, page_type, sources, recommendation, certainty, reasons, evidence, metadata
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [randomUUID(), id, analysis.url, analysis.pageType, JSON.stringify(analysis.evidence.sources),
+            analysis.recommendation, analysis.certainty, JSON.stringify(analysis.reasons),
+            JSON.stringify(analysis.evidence), JSON.stringify(analysis.metadata)]
+        );
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally { client.release(); }
+    return reply.code(201).send({ audit: { id, baseUrl: base.toString(), summary }, records: [...analyses.values()] });
+  });
+
+  app.get("/v1/seo/audits/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const audit = await database.query("SELECT * FROM seo_audits WHERE id = $1", [id]);
+    if (!audit.rowCount) return reply.code(404).send({ error: "seo_audit_not_found" });
+    const [records, evidence] = await Promise.all([
+      database.query("SELECT * FROM seo_url_records WHERE audit_id = $1 ORDER BY url", [id]),
+      database.query("SELECT * FROM seo_external_evidence WHERE audit_id = $1 ORDER BY observed_at DESC", [id])
+    ]);
+    return { audit: audit.rows[0], records: records.rows, externalEvidence: evidence.rows };
+  });
+
+  app.delete("/v1/seo/audits/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query("DELETE FROM seo_audits WHERE id = $1 RETURNING id", [id]);
+    if (!result.rowCount) return reply.code(404).send({ error: "seo_audit_not_found" });
+    return reply.code(204).send();
+  });
+
+  app.post("/v1/search-console/connections/:id/oauth/start", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const connection = await getConnectorConnection(id, "google-search-console");
+    if (typeof connection.config.clientId !== "string") return reply.code(409).send({ error: "search_console_client_id_missing" });
+    const state = randomBytes(32).toString("base64url");
+    const stateHash = createHash("sha256").update(state).digest("hex");
+    const pkce = createGooglePkce();
+    const stateId = randomUUID();
+    const redirectUri = `http://127.0.0.1:${config.apiPort}/oauth/google-search-console/callback`;
+    const encryptedVerifier = vault.encrypt({ verifier: pkce.verifier }, `gsc-oauth:${stateId}`);
+    await database.query(
+      `INSERT INTO search_console_oauth_states (
+         id, connection_id, state_hash, encrypted_verifier, redirect_uri, expires_at
+       ) VALUES ($1, $2, $3, $4, $5, now() + interval '5 minutes')`,
+      [stateId, id, stateHash, encryptedVerifier, redirectUri]
+    );
+    const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    url.search = new URLSearchParams({
+      client_id: connection.config.clientId,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      scope: SEARCH_CONSOLE_SCOPE,
+      access_type: "offline",
+      prompt: "consent",
+      state,
+      code_challenge: pkce.challenge,
+      code_challenge_method: "S256"
+    }).toString();
+    return { authorizationUrl: url.toString(), redirectUri, expiresInSeconds: 300 };
+  });
+
+  app.get("/oauth/google-search-console/callback", async (request, reply) => {
+    const query = z.object({ state: z.string().min(20), code: z.string().min(1).max(2000) }).parse(request.query);
+    const hash = createHash("sha256").update(query.state).digest("hex");
+    const state = await database.query<{
+      id: string; connection_id: string; encrypted_verifier: string; redirect_uri: string;
+    }>(
+      `UPDATE search_console_oauth_states SET consumed_at = now()
+       WHERE state_hash = $1 AND consumed_at IS NULL AND expires_at > now() RETURNING *`,
+      [hash]
+    );
+    if (!state.rowCount) return reply.code(400).send({ error: "oauth_state_invalid_or_expired" });
+    const oauth = state.rows[0]!;
+    const connection = await getConnectorConnection(oauth.connection_id, "google-search-console");
+    const verifier = vault.decrypt(oauth.encrypted_verifier, `gsc-oauth:${oauth.id}`).verifier;
+    if (!verifier || typeof connection.config.clientId !== "string") return reply.code(409).send({ error: "oauth_state_invalid" });
+    try {
+      const token = await exchangeGoogleCode({
+        clientId: connection.config.clientId,
+        code: query.code,
+        verifier,
+        redirectUri: oauth.redirect_uri,
+        signal: AbortSignal.timeout(30_000)
+      });
+      const encrypted = vault.encrypt({ accessToken: token.accessToken, refreshToken: token.refreshToken }, `connection:${connection.id}`);
+      const nextConfig = {
+        ...connection.config,
+        scopes: token.scopes,
+        expiresAt: new Date(Date.now() + token.expiresIn * 1000).toISOString()
+      };
+      await database.query(
+        "UPDATE connections SET status = 'connected', config = $2, encrypted_secrets = $3, updated_at = now() WHERE id = $1",
+        [connection.id, nextConfig, encrypted]
+      );
+      return { status: "connected", connectionId: connection.id, scope: SEARCH_CONSOLE_SCOPE };
+    } catch {
+      await database.query("UPDATE connections SET status = 'error', updated_at = now() WHERE id = $1", [connection.id]);
+      return reply.code(502).send({ error: "search_console_oauth_exchange_failed" });
+    }
+  });
+
+  app.get("/v1/search-console/connections/:id/sites", async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    return getSearchConsoleClient(id).then((client) => client.listSites(AbortSignal.timeout(30_000)));
+  });
+
+  app.get("/v1/search-console/connections/:id/sitemaps", async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const { siteUrl } = z.object({ siteUrl: z.string().min(1).max(500) }).parse(request.query);
+    return getSearchConsoleClient(id).then((client) => client.listSitemaps(siteUrl, AbortSignal.timeout(30_000)));
+  });
+
+  app.post("/v1/search-console/connections/:id/analytics", async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = searchAnalyticsSchema.parse(request.body);
+    const { siteUrl, ...query } = body;
+    const normalizedQuery = {
+      startDate: query.startDate,
+      endDate: query.endDate,
+      ...(query.dimensions === undefined ? {} : { dimensions: query.dimensions }),
+      ...(query.type === undefined ? {} : { type: query.type }),
+      ...(query.rowLimit === undefined ? {} : { rowLimit: query.rowLimit }),
+      ...(query.startRow === undefined ? {} : { startRow: query.startRow }),
+      ...(query.aggregationType === undefined ? {} : { aggregationType: query.aggregationType }),
+      ...(query.dimensionFilterGroups === undefined ? {} : {
+        dimensionFilterGroups: query.dimensionFilterGroups.map((group) => ({
+          ...(group.groupType === undefined ? {} : { groupType: group.groupType }),
+          filters: group.filters.map((filter) => ({
+            dimension: filter.dimension,
+            expression: filter.expression,
+            ...(filter.operator === undefined ? {} : { operator: filter.operator })
+          }))
+        }))
+      })
+    };
+    return getSearchConsoleClient(id).then((client) => client.searchAnalytics(siteUrl, normalizedQuery, AbortSignal.timeout(60_000)));
+  });
+
+  app.post("/v1/search-console/connections/:id/inspect", async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = inspectUrlSchema.parse(request.body);
+    const client = await getSearchConsoleClient(id);
+    const result = await client.inspectUrl(body.siteUrl, body.inspectionUrl, body.languageCode, AbortSignal.timeout(60_000));
+    const inspection = (result.inspectionResult as Record<string, unknown> | undefined) ?? {};
+    const payload = {
+      inspectionResultLink: inspection.inspectionResultLink ?? null,
+      indexStatusResult: inspection.indexStatusResult ?? null,
+      richResultsResult: inspection.richResultsResult ?? null
+    };
+    if (body.auditId) {
+      await database.query(
+        `INSERT INTO seo_external_evidence (
+           id, audit_id, provider, evidence_type, subject, payload, observed_at
+         ) VALUES ($1, $2, 'google-search-console', 'url-inspection', $3, $4, now())`,
+        [randomUUID(), body.auditId, body.inspectionUrl, JSON.stringify(payload)]
+      );
+      const record = await database.query<{
+        recommendation: "indexar" | "no_indexar" | "corregir" | "revisar";
+        reasons: string[];
+        evidence: Record<string, unknown>;
+      }>("SELECT recommendation, reasons, evidence FROM seo_url_records WHERE audit_id = $1 AND url = $2", [body.auditId, body.inspectionUrl]);
+      if (record.rowCount) {
+        const indexStatus = (inspection.indexStatusResult as Record<string, unknown> | undefined) ?? {};
+        const googleInspection = Object.fromEntries(
+          ["verdict", "coverageState", "indexingState", "pageFetchState", "googleCanonical", "userCanonical", "lastCrawlTime"]
+            .filter((key) => typeof indexStatus[key] === "string")
+            .map((key) => [key, indexStatus[key] as string])
+        );
+        const updated = applyGoogleInspection(record.rows[0]!, googleInspection);
+        await database.query(
+          `UPDATE seo_url_records
+           SET recommendation = $3, certainty = $4, reasons = $5, evidence = $6, updated_at = now()
+           WHERE audit_id = $1 AND url = $2`,
+          [body.auditId, body.inspectionUrl, updated.recommendation, updated.certainty,
+            JSON.stringify(updated.reasons), JSON.stringify(updated.evidence)]
+        );
+      }
+    }
+    return { evidenceLevel: "verified_by_tool", observedAt: new Date().toISOString(), result: payload };
+  });
+
+  app.post("/v1/ubersuggest/connections/:id/oauth/session", async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = ubersuggestSessionSchema.parse(request.body);
+    const connection = await getConnectorConnection(id, "ubersuggest");
+    const encrypted = vault.encrypt({ accessToken: body.accessToken }, `connection:${connection.id}`);
+    await database.query(
+      "UPDATE connections SET status = 'connected', encrypted_secrets = $2, updated_at = now() WHERE id = $1",
+      [id, encrypted]
+    );
+    return { status: "connected", endpoint: UBERSUGGEST_MCP_ENDPOINT };
+  });
+
+  app.get("/v1/ubersuggest/connections/:id/oauth/start", async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    await getConnectorConnection(id, "ubersuggest");
+    return {
+      endpoint: UBERSUGGEST_MCP_ENDPOINT,
+      auth: "oauth-2.0",
+      instruction: "Conecta el endpoint en un cliente MCP OAuth y entrega la sesion a esta aplicacion local."
+    };
+  });
+
+  app.get("/v1/ubersuggest/connections/:id/tools", async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const client = await getUbersuggestClient(id);
+    await client.initialize(AbortSignal.timeout(30_000));
+    return { tools: await client.listReadOnlyTools(AbortSignal.timeout(30_000)) };
+  });
+
+  app.post("/v1/ubersuggest/connections/:id/tools/call", async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = z.object({
+      name: z.string().min(1).max(200),
+      arguments: z.record(z.string(), z.unknown()).default({}),
+      auditId: z.string().uuid().optional(),
+      subject: z.string().min(1).max(500).optional()
+    }).parse(request.body);
+    const client = await getUbersuggestClient(id);
+    await client.initialize(AbortSignal.timeout(30_000));
+    await client.listReadOnlyTools(AbortSignal.timeout(30_000));
+    const result = await client.callReadOnlyTool(body.name, body.arguments, AbortSignal.timeout(60_000));
+    if (body.auditId) {
+      await database.query(
+        `INSERT INTO seo_external_evidence (
+           id, audit_id, provider, evidence_type, subject, payload, observed_at
+         ) VALUES ($1, $2, 'ubersuggest', $3, $4, $5, now())`,
+        [randomUUID(), body.auditId, body.name, body.subject ?? body.name, JSON.stringify({ result })]
+      );
+    }
+    return { evidenceLevel: "requires_external_verification", observedAt: new Date().toISOString(), result };
   });
 
   app.get("/v1/provider-profiles", async () => {
@@ -1431,7 +1827,7 @@ export function createApp(config: AppConfig, database: Database) {
       return reply.code(400).send({ error: error.code, message: error.message });
     }
     if (error instanceof TiendanubeConnectionError) {
-      const status = error.code === "tiendanube_connection_not_found" ? 404 : 409;
+      const status = error.code.includes("connection_not_found") ? 404 : 409;
       return reply.code(status).send({ error: error.code, message: error.message });
     }
     if (error instanceof TiendanubeApiError) {
@@ -1443,6 +1839,15 @@ export function createApp(config: AppConfig, database: Database) {
         retryable: error.retryable,
         rateLimit: error.rateLimit
       });
+    }
+    if (error instanceof SearchConsoleError) {
+      return reply.code(error.retryable ? 502 : 400).send({
+        error: error.code, upstreamStatus: error.status, retryable: error.retryable
+      });
+    }
+    if (error instanceof UbersuggestMcpError) {
+      return reply.code(error.code === "oauth_required" ? 409 : error.status && error.status >= 500 ? 502 : 400)
+        .send({ error: error.code, upstreamStatus: error.status });
     }
     app.log.error(error);
     return reply.code(500).send({ error: "internal_error" });

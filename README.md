@@ -131,6 +131,28 @@ requiere una conexion previamente validada y deja una auditoria reducida. El
 contexto de tema combina `current_theme` de la tienda con la inspeccion del
 proyecto Git local vinculado; no publica ni sincroniza archivos del tema.
 
+## SEO, Search Console y Ubersuggest
+
+El motor SEO local crea inventarios desde URLs manuales y sitemaps autorizados,
+deduplica por URL normalizada y clasifica paginas como `indexar`, `no_indexar`,
+`corregir` o `revisar`. Examina estado HTTP aportado, title, description,
+headings, canonical, robots y tipos JSON-LD sin ejecutar el HTML. Una
+recomendacion local no afirma que Google haya indexado una pagina: ese estado
+solo cambia a evidencia `verified_by_tool` al adjuntar una inspeccion fechada de
+Search Console.
+
+Google Search Console se conecta por OAuth 2.0 loopback con PKCE y el scope
+readonly. El adaptador permite listar propiedades y sitemaps, consultar Search
+Analytics e inspeccionar URLs. No usa la Indexing API para productos, categorias
+ni paginas ecommerce y no solicita indexacion automaticamente.
+
+Ubersuggest usa exclusivamente su endpoint MCP oficial con OAuth, descubre las
+herramientas disponibles y expone una allowlist de consultas de lectura. El
+token se recibe desde un cliente MCP capaz de completar OAuth y se cifra solo en
+este dispositivo; no se aceptan API keys ni scraping. Los resultados externos se
+guardan con procedencia y como datos que requieren verificacion, listos para los
+reportes del hito 009.
+
 ## Servicios
 
 - `api`: configuracion, conexiones, catalogo, tareas y exportacion segura.
@@ -141,15 +163,15 @@ proyecto Git local vinculado; no publica ni sincroniza archivos del tema.
 Solo `api` publica un puerto, enlazado a `127.0.0.1:4310`. PostgreSQL, Redis y el
 worker permanecen en la red interna sin puertos publicados. La API tambien usa
 un puente local para hacer efectivo el enlace al loopback del anfitrion. Los
-conectores que necesiten salida a Internet se habilitaran de forma explicita y
-con permisos por herramienta en una fase posterior.
+conectores con salida a Internet usan hosts fijos, permisos por herramienta y
+solo se ejecutan al conectar una cuenta local.
 
 ## Estado del producto
 
 La base implementa infraestructura local, secretos cifrados, proyectos/worktrees
-Git, orquestacion DAG y un adaptador Tiendanube con token/OAuth, lectura segura,
-sincronizacion saliente, contexto de tema y propuestas de escritura aprobables.
-Las operaciones reales solo ocurren cuando el usuario conecta y valida su propia
-tienda; el QA no usa credenciales ni modifica servicios externos. Search Console,
-Figma, Ubersuggest y la ejecucion real de OpenAI siguen pendientes.
+Git, orquestacion DAG, Tiendanube, auditoria SEO, Search Console readonly y el
+puerto MCP oficial de Ubersuggest. Las operaciones reales solo ocurren cuando el
+usuario conecta sus cuentas; el QA no usa credenciales ni modifica servicios
+externos. Figma, reportes finales, interfaz de escritorio y la ejecucion real de
+OpenAI siguen pendientes.
 

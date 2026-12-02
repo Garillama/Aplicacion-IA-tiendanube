@@ -40,9 +40,10 @@ export const connectors: ConnectorDefinition[] = [
     auth: "oauth",
     localOnly: true,
     fields: [
+      { key: "clientId", label: "OAuth Client ID", secret: false, required: true, help: "Cliente Desktop de Google Cloud con Search Console habilitado." },
       { key: "property", label: "Propiedad", secret: false, required: false, help: "Se elige despues de iniciar sesion." }
     ],
-    capabilities: ["sites.read", "analytics.read", "url-inspection.read", "sitemaps.read"]
+    capabilities: ["sites.read", "analytics.read", "url-inspection.read", "sitemaps.read", "oauth.pkce"]
   },
   {
     id: "figma",
@@ -60,7 +61,7 @@ export const connectors: ConnectorDefinition[] = [
     auth: "mcp-oauth",
     localOnly: true,
     fields: [],
-    capabilities: ["keywords.read", "domain.read", "audit.read", "backlinks.read"]
+    capabilities: ["keywords.read", "domain.read", "audit.read", "backlinks.read", "mcp.tools.read"]
   },
   {
     id: "openai",
@@ -77,7 +78,7 @@ export const connectors: ConnectorDefinition[] = [
 export const agents = [
   { id: "orchestrator", name: "Orquestador", capabilities: ["tasks.plan", "tasks.delegate", "reports.create"], tools: ["context.read", "run.summarize"] },
   { id: "tiendanube-builder", name: "Constructor Tiendanube", capabilities: ["storefront.read", "storefront.propose", "storefront.write"], tools: ["context.read", "tiendanube.read", "project.inspect", "workspace.propose", "tiendanube.propose"] },
-  { id: "seo", name: "SEO e indexacion", capabilities: ["seo.audit", "schema.audit", "url-inspection.read"], tools: ["context.read", "seo.inspect"] },
+  { id: "seo", name: "SEO e indexacion", capabilities: ["seo.audit", "schema.audit", "url-inspection.read"], tools: ["context.read", "seo.inspect", "search-console.read", "ubersuggest.read"] },
   { id: "performance", name: "Rendimiento", capabilities: ["performance.audit", "network.inspect"], tools: ["context.read", "performance.inspect"] },
   { id: "figma", name: "Figma a Tiendanube", capabilities: ["figma.read", "storefront.propose"], tools: ["context.read", "figma.inspect", "workspace.propose"] },
   { id: "reviewer", name: "Revisor", capabilities: ["diff.read", "qa.review"], tools: ["context.read", "diff.inspect", "qa.inspect"] },
@@ -89,6 +90,8 @@ export const tools = [
   { id: "run.summarize", risk: "read", approval: "never" },
   { id: "project.inspect", risk: "read", approval: "never" },
   { id: "seo.inspect", risk: "read", approval: "never" },
+  { id: "search-console.read", risk: "external-read", approval: "never" },
+  { id: "ubersuggest.read", risk: "external-read", approval: "never" },
   { id: "performance.inspect", risk: "read", approval: "never" },
   { id: "figma.inspect", risk: "read", approval: "never" },
   { id: "diff.inspect", risk: "read", approval: "never" },

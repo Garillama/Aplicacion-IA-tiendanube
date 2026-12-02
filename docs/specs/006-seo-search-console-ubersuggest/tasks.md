@@ -8,42 +8,50 @@
 
 ## Motor SEO
 
-- [ ] Normalizar, deduplicar y tipar URLs.
-- [ ] Parsear sitemap de forma segura.
-- [ ] Auditar metadata, headings, canonical, robots y Schema.
-- [ ] Clasificar indexar/no_indexar/corregir/revisar.
+- [x] Normalizar, deduplicar y tipar URLs.
+- [x] Parsear sitemap de forma segura.
+- [x] Auditar metadata, headings, canonical, robots y Schema.
+- [x] Clasificar indexar/no_indexar/corregir/revisar.
 
 ## Persistencia y API
 
-- [ ] Crear migracion de auditorias, URLs, OAuth y evidencia externa.
-- [ ] Crear/consultar/eliminar auditorias locales.
-- [ ] Generar resumen de reporte con procedencia.
+- [x] Crear migracion de auditorias, URLs, OAuth y evidencia externa.
+- [x] Crear/consultar/eliminar auditorias locales.
+- [x] Generar resumen de reporte con procedencia.
 
 ## Search Console
 
-- [ ] Implementar OAuth loopback PKCE readonly.
-- [ ] Implementar refresh y almacenamiento cifrado.
-- [ ] Implementar sites, sitemaps, analytics e inspection.
-- [ ] Validar propiedad, fechas, dimensiones y cuotas locales.
+- [x] Implementar OAuth loopback PKCE readonly.
+- [x] Implementar refresh y almacenamiento cifrado.
+- [x] Implementar sites, sitemaps, analytics e inspection.
+- [x] Validar propiedad, fechas, dimensiones y cuotas locales.
 
 ## Ubersuggest
 
-- [ ] Implementar puerto MCP Streamable HTTP oficial.
-- [ ] Descubrir herramientas y aplicar allowlist de lectura.
-- [ ] Preparar conexion OAuth sin API keys ni scraping.
-- [ ] Sanitizar y resumir resultados para reportes.
+- [x] Implementar puerto MCP Streamable HTTP oficial.
+- [x] Descubrir herramientas y aplicar allowlist de lectura.
+- [x] Preparar conexion OAuth sin API keys ni scraping.
+- [x] Sanitizar y resumir resultados para reportes.
 
 ## Verificacion
 
-- [ ] Probar motor, OAuth y clientes sin Internet.
-- [ ] Aprobar check, pruebas, build y smoke.
-- [ ] Verificar cero secretos, PII y residuos.
+- [x] Probar motor, OAuth y clientes sin Internet.
+- [x] Aprobar check, pruebas, build y smoke.
+- [x] Verificar cero secretos, PII y residuos.
 
 ## Cierre
 
-- [ ] Actualizar evidencia y `docs/STATUS.md`.
+- [x] Actualizar evidencia y `docs/STATUS.md`.
 - [ ] Commit y push a `origin/main`.
 
 ## Evidencia
 
-Pendiente de implementacion.
+- `pnpm check`: aprobado.
+- `pnpm test`: 11 archivos y 42 pruebas aprobadas.
+- `pnpm build`: aprobado.
+- Migracion limpia: 0001–0006 aplicadas; cuatro tablas 006 verificadas y base
+  temporal eliminada.
+- `pnpm smoke`: aprobado en Docker con inventario SEO, PKCE readonly y sesion MCP
+  sintetica; no hizo llamadas externas.
+- Residuos: cero auditorias, registros SEO, states OAuth, evidencia y conexiones
+  smoke; escaneo de logs sin tokens ni secretos.

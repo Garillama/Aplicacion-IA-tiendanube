@@ -10,18 +10,18 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `006-seo-search-console-ubersuggest`.
-- Estado: especificacion 006 activa; implementacion pendiente.
+- Hito activo: `007-figma-tiendanube` (pendiente de especificacion).
+- Estado: hito 006 implementado y verificado localmente.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: check, 27 pruebas, build, migracion limpia y smoke
-  aprobados. Tiendanube dispone de token manual/OAuth local, cliente estable
-  allowlist, lectura paginada, sync de 10 minutos sin cache PII, contexto de tema
-  y propuestas de escritura con hash/gate. QA no uso Internet ni tienda real.
-- Tarea activa: implementar motor SEO local y persistencia de auditorias.
-- Siguiente accion exacta: probar normalizacion, sitemap y clasificacion antes
-  de conectar OAuth Search Console o transporte MCP.
+- Ultimo punto verificado: check, 42 pruebas, build, migraciones 0001–0006 desde
+  base vacia y smoke Docker aprobados. El motor SEO clasifica evidencia local;
+  Search Console usa OAuth PKCE readonly y Ubersuggest su MCP oficial con
+  allowlist de lectura. QA no uso Internet, cuentas reales ni datos comerciales.
+- Tarea activa: preparar la especificacion SDD del hito 007.
+- Siguiente accion exacta: definir el contrato de entrada Figma y la propuesta
+  de componentes Tiendanube sin publicar el tema.
 - Bloqueos: ninguno.
-- Ultimo commit remoto: `5bb183a`.
+- Ultimo commit remoto al iniciar el cierre: `1a623bc`.
 
 ## Hoja de ruta
 
@@ -80,13 +80,13 @@ dispositivo debe volver a conectar sus cuentas.
 
 ### 006 — SEO, Google Search Console y Ubersuggest
 
-- [ ] OAuth local de Google Search Console.
-- [ ] Search Analytics, sitios, sitemaps e inspeccion de URLs.
-- [ ] Inventario de URLs desde Tiendanube, sitemap y rastreo local.
-- [ ] Clasificacion `indexar`, `no_indexar`, `corregir`, `revisar`.
-- [ ] Deteccion de busquedas, filtros, parametros y duplicados.
-- [ ] MCP OAuth de Ubersuggest.
-- [ ] Auditoria de headings, metadata, canonicals y Schema.org.
+- [x] OAuth local de Google Search Console con PKCE readonly.
+- [x] Search Analytics, sitios, sitemaps e inspeccion de URLs.
+- [x] Inventario de URLs aportadas por Tiendanube/sitemap/rastreo local.
+- [x] Clasificacion `indexar`, `no_indexar`, `corregir`, `revisar`.
+- [x] Deteccion de busquedas, filtros, parametros y duplicados.
+- [x] MCP OAuth oficial de Ubersuggest con handoff local de sesion.
+- [x] Auditoria de headings, metadata, canonicals y Schema.org.
 
 ### 007 — Figma a Tiendanube
 

@@ -1,6 +1,6 @@
 # Especificacion 006 — SEO, Search Console y Ubersuggest
 
-Estado: activa
+Estado: completada
 
 ## Resultado esperado
 

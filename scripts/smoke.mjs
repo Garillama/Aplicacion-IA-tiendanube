@@ -37,6 +37,9 @@ let providerProfileId;
 let tiendanubeProposalId;
 let oauthConnectionId;
 let taskId;
+let seoAuditId;
+let searchConsoleConnectionId;
+let ubersuggestConnectionId;
 const orchestrationRunIds = new Set();
 
 async function gitSnapshot() {
@@ -210,6 +213,75 @@ try {
   });
   assert(deletedOauthConnection.status === 204, "No se limpio conexion OAuth temporal");
   oauthConnectionId = undefined;
+
+  const seoAudit = await json(await fetch(`${baseUrl}/v1/seo/audits`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      baseUrl: "https://shop.example/",
+      urls: [
+        {
+          url: "/products/demo",
+          source: "tiendanube",
+          status: 200,
+          html: '<html><head><title>Producto demo</title><meta name="description" content="Descripcion"><link rel="canonical" href="https://shop.example/products/demo"><script type="application/ld+json">{"@type":"Product"}</script></head><body><main><h1>Producto demo</h1></main></body></html>'
+        },
+        { url: "/search?q=demo", source: "crawl", status: 200 }
+      ],
+      sitemapUrl: "https://shop.example/sitemap.xml",
+      sitemapXml: '<urlset><url><loc>https://shop.example/products/demo</loc></url><url><loc>https://shop.example/categories/all</loc></url></urlset>'
+    })
+  }));
+  assert(seoAudit.response.status === 201, "No se creo auditoria SEO local");
+  seoAuditId = seoAudit.payload.audit.id;
+  assert(seoAudit.payload.audit.summary.total === 3, "Inventario SEO no deduplico fuentes");
+  assert(seoAudit.payload.audit.summary.recommendations.no_indexar === 1, "Busqueda interna no fue no_indexar");
+  assert(seoAudit.payload.records.every((record) => record.reasons.includes("search_console_verification_pending")), "SEO afirmo indexacion sin GSC");
+
+  const searchConsoleConnection = await json(await fetch(`${baseUrl}/v1/connections`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      provider: "google-search-console",
+      label: `smoke-gsc-${marker}`,
+      config: { clientId: "1234567890-example.apps.googleusercontent.com", authMode: "oauth-pkce" },
+      secrets: {}
+    })
+  }));
+  assert(searchConsoleConnection.response.status === 201, "No se creo conexion GSC");
+  searchConsoleConnectionId = searchConsoleConnection.payload.id;
+  const gscStart = await json(await fetch(`${baseUrl}/v1/search-console/connections/${searchConsoleConnectionId}/oauth/start`, {
+    method: "POST", headers: authHeaders
+  }));
+  assert(gscStart.payload.authorizationUrl.startsWith("https://accounts.google.com/o/oauth2/v2/auth?"), "OAuth GSC no usa Google");
+  assert(gscStart.payload.authorizationUrl.includes("code_challenge_method=S256"), "OAuth GSC no usa PKCE S256");
+  assert(gscStart.payload.authorizationUrl.includes("webmasters.readonly"), "OAuth GSC no es readonly");
+
+  const ubersuggestConnection = await json(await fetch(`${baseUrl}/v1/connections`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ provider: "ubersuggest", label: `smoke-ubersuggest-${marker}`, config: {}, secrets: {} })
+  }));
+  assert(ubersuggestConnection.response.status === 201, "No se creo conexion Ubersuggest");
+  ubersuggestConnectionId = ubersuggestConnection.payload.id;
+  const ubersuggestStart = await json(await fetch(`${baseUrl}/v1/ubersuggest/connections/${ubersuggestConnectionId}/oauth/start`, {
+    headers: authHeaders
+  }));
+  assert(ubersuggestStart.payload.endpoint === "https://ubersuggest-mcp.neilpatelapi.com/mcp", "Endpoint MCP no oficial");
+  const fakeMcpToken = `mcp-${temporarySecret}-long-enough`;
+  const mcpSession = await json(await fetch(`${baseUrl}/v1/ubersuggest/connections/${ubersuggestConnectionId}/oauth/session`, {
+    method: "POST", headers: jsonHeaders, body: JSON.stringify({ accessToken: fakeMcpToken })
+  }));
+  assert(mcpSession.payload.status === "connected", "No se guardo sesion MCP local");
+  const connectionsAfterSeo = await json(await fetch(`${baseUrl}/v1/connections`, { headers: authHeaders }));
+  assert(!JSON.stringify(connectionsAfterSeo.payload).includes(fakeMcpToken), "Listado expuso token MCP");
+
+  await fetch(`${baseUrl}/v1/seo/audits/${seoAuditId}`, { method: "DELETE", headers: authHeaders });
+  seoAuditId = undefined;
+  await fetch(`${baseUrl}/v1/connections/${searchConsoleConnectionId}`, { method: "DELETE", headers: authHeaders });
+  searchConsoleConnectionId = undefined;
+  await fetch(`${baseUrl}/v1/connections/${ubersuggestConnectionId}`, { method: "DELETE", headers: authHeaders });
+  ubersuggestConnectionId = undefined;
 
   const createdProfile = await json(await fetch(`${baseUrl}/v1/provider-profiles`, {
     method: "POST",
@@ -464,6 +536,9 @@ try {
       "tiendanube-local-connection-and-capabilities",
       "tiendanube-proposal-approval-invalidation",
       "tiendanube-oauth-state",
+      "seo-inventory-classification",
+      "search-console-pkce-readonly",
+      "ubersuggest-official-mcp-session",
       "secret-free-export",
       "read-only-git-project",
       "isolated-git-workspace",
@@ -477,6 +552,15 @@ try {
     ]
   }));
 } finally {
+  if (seoAuditId) {
+    await fetch(`${baseUrl}/v1/seo/audits/${seoAuditId}`, { method: "DELETE", headers: authHeaders });
+  }
+  if (searchConsoleConnectionId) {
+    await fetch(`${baseUrl}/v1/connections/${searchConsoleConnectionId}`, { method: "DELETE", headers: authHeaders });
+  }
+  if (ubersuggestConnectionId) {
+    await fetch(`${baseUrl}/v1/connections/${ubersuggestConnectionId}`, { method: "DELETE", headers: authHeaders });
+  }
   if (taskId) {
     await fetch(`${baseUrl}/v1/tasks/${taskId}`, { method: "DELETE", headers: authHeaders });
   }
