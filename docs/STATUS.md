@@ -19,11 +19,11 @@ dispositivo debe volver a conectar sus cuentas.
   saneada, separa campo/laboratorio, analiza red, accesibilidad y responsive y
   compara perfiles equivalentes. QA no uso Internet, navegador, cuentas,
   diseños, temas ni tiendas reales.
-- Tarea activa: ninguna; cierre documental y remoto del hito 008.
+- Tarea activa: ninguna; hito 008 cerrado.
 - Siguiente accion exacta: crear la especificacion 009 para reportes y
   artefactos con procedencia y exportacion local segura.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: pendiente del cierre 008.
+- Ultimo commit funcional remoto: `63551be`.
 
 ## Hoja de ruta
 
