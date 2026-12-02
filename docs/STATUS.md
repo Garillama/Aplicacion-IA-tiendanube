@@ -11,15 +11,15 @@ dispositivo debe volver a conectar sus cuentas.
 ## Punto actual
 
 - Hito activo: `006-seo-search-console-ubersuggest`.
-- Estado: hito 005 cerrado; hito 006 pendiente de especificacion.
+- Estado: especificacion 006 activa; implementacion pendiente.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 27 pruebas, build, migracion limpia y smoke
   aprobados. Tiendanube dispone de token manual/OAuth local, cliente estable
   allowlist, lectura paginada, sync de 10 minutos sin cache PII, contexto de tema
   y propuestas de escritura con hash/gate. QA no uso Internet ni tienda real.
-- Tarea activa: especificar SEO, Search Console y Ubersuggest.
-- Siguiente accion exacta: crear SDD 006 separando inventario URL, OAuth de
-  Search Console, clasificacion de indexacion y adaptador MCP de Ubersuggest.
+- Tarea activa: implementar motor SEO local y persistencia de auditorias.
+- Siguiente accion exacta: probar normalizacion, sitemap y clasificacion antes
+  de conectar OAuth Search Console o transporte MCP.
 - Bloqueos: ninguno.
 - Ultimo commit remoto: `5bb183a`.
 
