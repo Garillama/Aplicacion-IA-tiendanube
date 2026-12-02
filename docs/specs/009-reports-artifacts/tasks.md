@@ -27,7 +27,7 @@
 ## Cierre
 
 - [x] Actualizar README y `docs/STATUS.md`.
-- [ ] Commit y push a `origin/main`.
+- [x] Commit y push a `origin/main` (`c030961`).
 
 ## Evidencia
 

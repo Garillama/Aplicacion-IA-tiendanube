@@ -18,11 +18,11 @@ dispositivo debe volver a conectar sus cuentas.
   Markdown y HTML estatico con procedencia, hashes, proyecciones reducidas y
   almacenamiento confinado. QA no uso Internet, navegador, cuentas, diseños,
   temas ni tiendas reales.
-- Tarea activa: ninguna; cierre documental y remoto del hito 009.
+- Tarea activa: ninguna; hito 009 cerrado.
 - Siguiente accion exacta: especificar el hito 010 para inicializacion,
   respaldo local cifrado opcional y reconexion completa por dispositivo.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `63551be`.
+- Ultimo commit funcional remoto: `c030961`.
 
 ## Hoja de ruta
 
