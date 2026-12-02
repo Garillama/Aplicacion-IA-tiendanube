@@ -10,18 +10,18 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `011-interfaz-escritorio` en implementacion.
-- Estado: interfaz React y shell Tauri implementados; falta verificar/compilar
-  el binario nativo porque Rust/Cargo no estan instalados en este equipo.
+- Hito activo: ninguno; hito 011 completado.
+- Estado: interfaz React y shell Tauri compilados y verificados en Linux.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: check, 70 pruebas backend + 5 desktop, build web,
-  smoke Docker, nueve contratos HTTP 200 y QA visual Firefox en 1360×850 y
-  360×800. El frontend no almacena secretos; el puente Rust limita metodo,
-  ruta, tamano y destino loopback. QA no uso cuentas, tiendas ni publicacion.
-- Tarea activa: QA del binario Tauri.
-- Siguiente accion exacta: instalar Rust estable con autorizacion del propietario,
-  ejecutar `cargo fmt`, `cargo test`, `cargo check` y abrir la ventana Tauri.
-- Bloqueos: Rust, Cargo y rustup no estan instalados; WebKitGTK 4.1 si esta.
+- Ultimo punto verificado: check, 70 pruebas backend + 5 desktop + 3 Rust, build
+  web y release Tauri, smoke Docker, nueve contratos HTTP 200, arranque grafico
+  real y QA visual Firefox en 1360×850 y 360×800. El frontend no almacena
+  secretos; el puente Rust limita metodo, ruta, tamano y destino loopback. QA no
+  uso cuentas, tiendas ni publicacion.
+- Tarea activa: ninguna; hoja de ruta inicial cerrada.
+- Siguiente accion exacta: elegir el siguiente flujo funcional desde la interfaz
+  o preparar un instalador Linux cuando el propietario lo solicite.
+- Bloqueos: ninguno.
 - Ultimo commit funcional remoto: `1e15c15`.
 
 ## Hoja de ruta
@@ -123,7 +123,7 @@ dispositivo debe volver a conectar sus cuentas.
 
 ### 011 — Interfaz de escritorio
 
-- [~] Shell Tauri + React + TypeScript; fuente y build web listos, binario pendiente de Rust.
+- [x] Shell Tauri + React + TypeScript.
 - [x] Selector de proyectos y tiendas.
 - [x] Workspace de tareas/chat.
 - [x] Panel de agentes, eventos, permisos y conexiones.

@@ -129,7 +129,10 @@ fn load_local_config() -> Result<LocalConfig, String> {
         .filter(|token| token.len() >= 32)
         .cloned()
         .ok_or("local_session_missing")?;
-    Ok(LocalConfig { port, session_token })
+    Ok(LocalConfig {
+        port,
+        session_token,
+    })
 }
 
 #[tauri::command]
@@ -160,16 +163,20 @@ async fn api_request(request: ApiRequest) -> Result<ApiResponse, String> {
     if let Some(body) = request.body {
         outbound = outbound.json(&body);
     }
-    let mut response = outbound
-        .send()
-        .await
-        .map_err(|_| "backend_unavailable")?;
+    let mut response = outbound.send().await.map_err(|_| "backend_unavailable")?;
     let status = response.status().as_u16();
-    if response.content_length().is_some_and(|size| size > MAX_RESPONSE_BYTES as u64) {
+    if response
+        .content_length()
+        .is_some_and(|size| size > MAX_RESPONSE_BYTES as u64)
+    {
         return Err("backend_response_too_large".into());
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| "backend_response_unreadable")? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "backend_response_unreadable")?
+    {
         if bytes.len() + chunk.len() > MAX_RESPONSE_BYTES {
             return Err("backend_response_too_large".into());
         }
@@ -198,7 +205,13 @@ mod tests {
     #[test]
     fn accepts_only_local_api_paths() {
         assert!(validate_path("/v1/projects?limit=10").is_ok());
-        for path in ["/health", "https://example.com/v1/projects", "/v1/../health", "/v1/projects#x", "/v1/a\\b"] {
+        for path in [
+            "/health",
+            "https://example.com/v1/projects",
+            "/v1/../health",
+            "/v1/projects#x",
+            "/v1/a\\b",
+        ] {
             assert!(validate_path(path).is_err(), "{path} no debe aceptarse");
         }
     }
@@ -216,6 +229,9 @@ mod tests {
     fn parses_env_without_interpreting_values() {
         let values = parse_env("# local\nAPI_PORT=4310\nLOCAL_SESSION_TOKEN=\"abc=123\"\n");
         assert_eq!(values.get("API_PORT").map(String::as_str), Some("4310"));
-        assert_eq!(values.get("LOCAL_SESSION_TOKEN").map(String::as_str), Some("abc=123"));
+        assert_eq!(
+            values.get("LOCAL_SESSION_TOKEN").map(String::as_str),
+            Some("abc=123")
+        );
     }
 }

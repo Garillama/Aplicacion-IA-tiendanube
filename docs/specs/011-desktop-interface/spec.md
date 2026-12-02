@@ -1,6 +1,6 @@
 # Especificacion 011 — Interfaz de escritorio
 
-Estado: en implementacion
+Estado: completada
 
 ## Resultado esperado
 

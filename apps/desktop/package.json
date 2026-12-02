@@ -9,7 +9,9 @@
     "build": "tsc -b && vite build",
     "build:desktop": "tauri build",
     "check": "tsc -b --pretty false",
+    "check:native": "cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo check --manifest-path src-tauri/Cargo.toml",
     "test": "vitest run",
+    "test:native": "cargo test --manifest-path src-tauri/Cargo.toml",
     "preview": "vite preview"
   },
   "dependencies": {

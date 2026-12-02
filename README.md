@@ -286,6 +286,6 @@ puerto MCP oficial de Ubersuggest, contexto Figma para propuestas Ipanema, el
 motor de rendimiento y calidad, reportes verificables y recuperacion portable
 sin secretos, ademas de la interfaz React y su shell Tauri local. Las operaciones
 reales solo ocurren cuando el usuario conecta sus cuentas; el QA no usa
-credenciales ni modifica servicios externos. La compilacion del binario nativo
-requiere instalar Rust en el equipo; la ejecucion real de OpenAI sigue pendiente.
+credenciales ni modifica servicios externos. El binario Tauri esta verificado en
+Linux; la ejecucion real de OpenAI sigue pendiente.
 

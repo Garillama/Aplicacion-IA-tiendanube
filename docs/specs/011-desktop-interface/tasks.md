@@ -23,8 +23,7 @@
 
 - [x] Probar adaptador, componentes y accesibilidad basica.
 - [x] Aprobar check, pruebas y build del monorepo.
-- [!] Ejecutar QA Rust: bloqueado hasta instalar Rust/Cargo; WebKitGTK 4.1 si
-  esta disponible y `tauri info` valida la configuracion restante.
+- [x] Ejecutar formato, pruebas, check, build release y arranque real de Tauri.
 - [x] Verificar ausencia de secretos, almacenamiento web y acceso remoto.
 
 ## Cierre
@@ -42,7 +41,13 @@
 - Nueve endpoints de lectura usados por la interfaz respondieron HTTP 200.
 - QA visual Firefox headless a 1360×850 y 360×800: estado offline legible,
   drawer movil y sin desbordamiento horizontal observado.
-- `tauri info`: WebKitGTK 4.1 y rsvg2 disponibles; Rust, Cargo y rustup ausentes.
+- `tauri info`: WebKitGTK 4.1 y rsvg2 disponibles; la primera inspeccion detecto
+  Rust ausente y justifico su instalacion autorizada.
+- Rust 1.100.1 instalado con `rustup` estable y perfil minimo; `rustfmt` agregado.
+- `cargo fmt --check`, 3 pruebas Rust y `cargo check`: aprobados.
+- `pnpm desktop:build`: binario release generado correctamente.
+- Arranque grafico real: proceso estable durante 10 segundos y finalizado solo
+  por el timeout controlado de QA.
 - Revision fuente: sin almacenamiento web, plugins shell/fs ni hosts de API
   externos; el token solo se lee en Rust y se envia a loopback.
 - `python3 tools/ia.py qa --suite quick`: integracion/coordinador aprobados, pero
