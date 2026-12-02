@@ -10,17 +10,16 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `008-rendimiento-calidad` (pendiente de especificacion).
-- Estado: hito 007 implementado y verificado localmente; validacion visual real
-  requiere una URL Figma y un tema local actual.
+- Hito activo: `008-rendimiento-calidad`.
+- Estado: especificacion 008 activa; implementacion pendiente.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 50 pruebas, build, migraciones 0001–0007 desde
   base vacia y smoke Docker aprobados. Figma dispone de token manual/OAuth PKCE,
   contexto y captura de nodo, tokens/assets sanitizados y propuesta Ipanema con
   hash. QA no uso Internet, cuentas, diseños ni tiendas reales.
-- Tarea activa: preparar la especificacion SDD del hito 008.
-- Siguiente accion exacta: definir captura de red, presupuesto de rendimiento y
-  evidencia antes/despues sin confundir laboratorio con datos de campo.
+- Tarea activa: implementar motor local de rendimiento y calidad.
+- Siguiente accion exacta: probar privacidad URL, umbrales y separacion INP/TBT
+  antes de persistir auditorias o comparaciones.
 - Bloqueos: ninguno.
 - Ultimo commit funcional remoto: `a0a1551`.
 
