@@ -10,7 +10,7 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: siguiente recomendado `005-orchestration-and-providers`, pendiente de especificar.
+- Hito activo: siguiente `004-orchestration-and-providers`, pendiente de especificar.
 - Estado: hito 003 completo y publicado.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 4 pruebas, build y smoke del hito 002 aprobados.
@@ -59,7 +59,16 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Snapshots, diff, commit y push revisables.
 - [x] Politicas de permisos y reversion.
 
-### 004 — Tiendanube
+### 004 — Orquestacion y proveedores de IA
+
+- [ ] Registro neutral de proveedores/modelos.
+- [ ] Agentes, capacidades y herramientas permitidas.
+- [ ] DAG de tareas, dependencias y supervision.
+- [ ] Reintentos, cancelacion, timeout e idempotencia.
+- [ ] Revision independiente y aprobaciones humanas.
+- [ ] Presupuestos y limites de uso.
+
+### 005 — Tiendanube
 
 - [ ] Conexion local por token para desarrollo.
 - [ ] OAuth local cuando el flujo lo permita.
@@ -68,15 +77,6 @@ dispositivo debe volver a conectar sus cuentas.
 - [ ] Webhooks o sincronizacion local controlada.
 - [ ] Escrituras con aprobacion y auditoria.
 - [ ] Contexto de temas y constructor de secciones/paginas.
-
-### 005 — Orquestacion y proveedores de IA
-
-- [ ] Registro neutral de proveedores/modelos.
-- [ ] Agentes, capacidades y herramientas permitidas.
-- [ ] DAG de tareas, dependencias y supervision.
-- [ ] Reintentos, cancelacion, timeout e idempotencia.
-- [ ] Revision independiente y aprobaciones humanas.
-- [ ] Presupuestos y limites de uso.
 
 ### 006 — SEO, Google Search Console y Ubersuggest
 
