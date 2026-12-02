@@ -10,18 +10,18 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `009-reportes-artefactos` pendiente de especificacion.
-- Estado: hito 008 completado; siguiente paso es especificar reportes y
-  procedencia sobre los artefactos existentes.
+- Hito activo: `009-reportes-artefactos`.
+- Estado: especificacion 009 activa; implementacion pendiente.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 57 pruebas, build, migraciones 0001–0008 desde
   base vacia y smoke Docker aprobados. El motor de calidad ingiere evidencia
   saneada, separa campo/laboratorio, analiza red, accesibilidad y responsive y
   compara perfiles equivalentes. QA no uso Internet, navegador, cuentas,
   diseños, temas ni tiendas reales.
-- Tarea activa: ninguna; hito 008 cerrado.
-- Siguiente accion exacta: crear la especificacion 009 para reportes y
-  artefactos con procedencia y exportacion local segura.
+- Tarea activa: implementar motor de reportes, proyecciones de fuentes y
+  almacenamiento de artefactos.
+- Siguiente accion exacta: probar redaccion, renderizadores y confinamiento de
+  rutas antes de conectar la persistencia.
 - Bloqueos: ninguno.
 - Ultimo commit funcional remoto: `63551be`.
 
