@@ -10,19 +10,18 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `004-orchestration-and-providers`.
-- Estado: especificacion aprobada; implementacion pendiente.
+- Hito activo: `005-tiendanube`.
+- Estado: hito 004 cerrado; hito 005 pendiente de especificacion.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: check, 4 pruebas, build y smoke del hito 002 aprobados.
-  La raiz de proyectos esta montada read-only, la inspeccion no modifica Git,
-  la exportacion omite rutas y no quedan registros temporales ni secretos.
-- Ultimo punto verificado: 8 pruebas, build, Compose y smoke aprobados; espejo y
-  worktree privados no modifican la fuente, el hash invalida cambios posteriores,
-  push/reintento funcionan contra remoto temporal y no quedan residuos.
-- Tarea activa: crear persistencia, contratos neutrales y proveedor mock.
-- Siguiente accion exacta: implementar migracion y pruebas del validador DAG antes de conectar API/worker.
+- Ultimo punto verificado: check, 15 pruebas, build, migracion limpia y smoke
+  aprobados. El motor local ejecuta DAGs con perfiles mock, permisos, contexto,
+  retry, timeout, presupuesto, gates, rechazo, cancelacion e idempotencia; no
+  utilizo red externa y no dejo residuos ni secretos.
+- Tarea activa: especificar el alcance de la conexion local Tiendanube.
+- Siguiente accion exacta: crear SDD 005 con autenticacion, permisos, recursos
+  de solo lectura y gates para futuras escrituras antes de implementar adaptadores.
 - Bloqueos: ninguno.
-- Ultimo commit remoto: `103c262`.
+- Ultimo commit remoto: `c7687b6`.
 
 ## Hoja de ruta
 
@@ -61,12 +60,12 @@ dispositivo debe volver a conectar sus cuentas.
 
 ### 004 — Orquestacion y proveedores de IA
 
-- [ ] Registro neutral de proveedores/modelos.
-- [ ] Agentes, capacidades y herramientas permitidas.
-- [ ] DAG de tareas, dependencias y supervision.
-- [ ] Reintentos, cancelacion, timeout e idempotencia.
-- [ ] Revision independiente y aprobaciones humanas.
-- [ ] Presupuestos y limites de uso.
+- [x] Registro neutral de proveedores/modelos.
+- [x] Agentes, capacidades y herramientas permitidas.
+- [x] DAG de tareas, dependencias y supervision.
+- [x] Reintentos, cancelacion, timeout e idempotencia.
+- [x] Revision independiente y aprobaciones humanas.
+- [x] Presupuestos y limites de uso.
 
 ### 005 — Tiendanube
 

@@ -1,6 +1,6 @@
 # Especificacion 004 — Orquestacion y proveedores de IA
 
-Estado: activa
+Estado: completada
 
 ## Problema
 
