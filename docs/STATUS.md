@@ -21,7 +21,7 @@ dispositivo debe volver a conectar sus cuentas.
 - Siguiente accion exacta: definir el contrato de entrada Figma y la propuesta
   de componentes Tiendanube sin publicar el tema.
 - Bloqueos: ninguno.
-- Ultimo commit remoto al iniciar el cierre: `1a623bc`.
+- Ultimo commit funcional remoto: `ae64a8e`.
 
 ## Hoja de ruta
 
