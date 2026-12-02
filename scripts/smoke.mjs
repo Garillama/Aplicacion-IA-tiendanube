@@ -33,6 +33,8 @@ const temporarySecret = `smoke-secret-${marker}`;
 let connectionId;
 let projectId;
 let workspaceId;
+let providerProfileId;
+const orchestrationRunIds = new Set();
 
 async function gitSnapshot() {
   const [head, status] = await Promise.all([
@@ -61,6 +63,15 @@ async function json(response) {
   return { response, payload };
 }
 
+async function waitForRun(runId, expectedStatuses, attempts = 40) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));
+    const current = await json(await fetch(`${baseUrl}/v1/orchestration-runs/${runId}`, { headers: authHeaders }));
+    if (expectedStatuses.includes(current.payload.run?.status)) return current.payload;
+  }
+  throw new Error(`El run ${runId} no alcanzo ${expectedStatuses.join(", ")}`);
+}
+
 try {
   const beforeGit = await gitSnapshot();
   const health = await json(await fetch(`${baseUrl}/health`));
@@ -71,6 +82,23 @@ try {
 
   const privacy = await json(await fetch(`${baseUrl}/v1/system/privacy`, { headers: authHeaders }));
   assert(privacy.response.ok && privacy.payload.mode === "local-only", "Politica local invalida");
+
+  const previousRuns = await json(await fetch(`${baseUrl}/v1/orchestration-runs`, { headers: authHeaders }));
+  for (const run of previousRuns.payload.runs) {
+    if (!run.objective.startsWith("smoke-")) continue;
+    if (!["completed", "failed", "cancelled", "rejected"].includes(run.status)) {
+      await fetch(`${baseUrl}/v1/orchestration-runs/${run.id}/cancel`, { method: "POST", headers: authHeaders });
+      await waitForRun(run.id, ["cancelled"]);
+    }
+    await fetch(`${baseUrl}/v1/orchestration-runs/${run.id}`, { method: "DELETE", headers: authHeaders });
+  }
+
+  const previousProfiles = await json(await fetch(`${baseUrl}/v1/provider-profiles`, { headers: authHeaders }));
+  for (const profile of previousProfiles.payload.profiles) {
+    if (profile.label.startsWith("smoke-")) {
+      await fetch(`${baseUrl}/v1/provider-profiles/${profile.id}`, { method: "DELETE", headers: authHeaders });
+    }
+  }
 
   const previousConnections = await json(await fetch(`${baseUrl}/v1/connections`, { headers: authHeaders }));
   for (const connection of previousConnections.payload.connections) {
@@ -104,6 +132,131 @@ try {
   const listedConnection = listed.payload.connections.find((item) => item.id === connectionId);
   assert(listedConnection?.has_secrets === true, "La conexion no confirma secreto cifrado");
   assert(!JSON.stringify(listed.payload).includes(temporarySecret), "El listado filtro el secreto");
+
+  const createdProfile = await json(await fetch(`${baseUrl}/v1/provider-profiles`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      provider: "mock",
+      label: `smoke-${marker}`,
+      model: "mock-v1",
+      config: { prefix: "smoke" }
+    })
+  }));
+  assert(createdProfile.response.status === 201, "No se pudo crear el perfil mock");
+  providerProfileId = createdProfile.payload.profile.id;
+  const rejectedSecretConfig = await fetch(`${baseUrl}/v1/provider-profiles`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ provider: "mock", label: "invalid", model: "mock-v1", config: { apiKey: temporarySecret } })
+  });
+  assert(rejectedSecretConfig.status === 400, "Un perfil acepto un secreto dentro de config");
+  const updatedProfile = await json(await fetch(`${baseUrl}/v1/provider-profiles/${providerProfileId}`, {
+    method: "PATCH",
+    headers: jsonHeaders,
+    body: JSON.stringify({ label: `smoke-${marker}-updated` })
+  }));
+  assert(updatedProfile.payload.profile.label.endsWith("-updated"), "No se actualizo el perfil mock");
+
+  const mainRunRequest = {
+    idempotencyKey: `smoke-main-${marker}`,
+    objective: `smoke-main-${marker}`,
+    requireIndependentReview: true,
+    maxInputTokens: 100,
+    maxOutputTokens: 100,
+    steps: [
+      {
+        key: "analyze",
+        agentId: "orchestrator",
+        providerProfileId,
+        prompt: "analizar [usage:5,3]",
+        tools: ["context.read"]
+      },
+      {
+        key: "review",
+        agentId: "reviewer",
+        providerProfileId,
+        dependsOn: ["analyze"],
+        prompt: "revisar [fail-until:1] [usage:4,2]",
+        tools: ["diff.inspect"],
+        requiresApproval: true,
+        maxAttempts: 2
+      }
+    ]
+  };
+  const createdRun = await json(await fetch(`${baseUrl}/v1/orchestration-runs`, {
+    method: "POST", headers: jsonHeaders, body: JSON.stringify(mainRunRequest)
+  }));
+  assert(createdRun.response.status === 202, "No se pudo crear el run principal");
+  const mainRunId = createdRun.payload.run.id;
+  orchestrationRunIds.add(mainRunId);
+
+  const repeatedRun = await json(await fetch(`${baseUrl}/v1/orchestration-runs`, {
+    method: "POST", headers: jsonHeaders, body: JSON.stringify(mainRunRequest)
+  }));
+  assert(repeatedRun.payload.run.id === mainRunId, "La idempotencia creo otro run");
+
+  const waitingRun = await waitForRun(mainRunId, ["waiting_approval"]);
+  const reviewStep = waitingRun.steps.find((step) => step.step_key === "review");
+  assert(reviewStep?.attempt_count === 2, "El paso no reintento el fallo mock");
+  assert(reviewStep?.output?.structured?.dependencies?.analyze, "No se propago la salida dependiente");
+  assert(waitingRun.events.some((event) => event.event_type === "step.retry"), "Falta evento de reintento");
+
+  const approvedRun = await json(await fetch(`${baseUrl}/v1/orchestration-runs/${mainRunId}/steps/review/approve`, {
+    method: "POST", headers: authHeaders
+  }));
+  assert(approvedRun.response.status === 202, "No se aprobo el gate");
+  const completedRun = await waitForRun(mainRunId, ["completed"]);
+  assert(completedRun.run.used_input_tokens === 9, "Conteo de tokens de entrada incorrecto");
+  assert(completedRun.run.used_output_tokens === 5, "Conteo de tokens de salida incorrecto");
+
+  async function createSingleRun(kind, step, budgets = { input: 100, output: 100 }) {
+    const result = await json(await fetch(`${baseUrl}/v1/orchestration-runs`, {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        idempotencyKey: `smoke-${kind}-${marker}`,
+        objective: `smoke-${kind}-${marker}`,
+        maxInputTokens: budgets.input,
+        maxOutputTokens: budgets.output,
+        steps: [{
+          key: kind,
+          agentId: "orchestrator",
+          providerProfileId,
+          tools: ["context.read"],
+          ...step
+        }]
+      })
+    }));
+    assert(result.response.status === 202, `No se creo el run ${kind}`);
+    orchestrationRunIds.add(result.payload.run.id);
+    return result.payload.run.id;
+  }
+
+  const cancelRunId = await createSingleRun("cancel", { prompt: "esperar [delay:5000]" });
+  await waitForRun(cancelRunId, ["running"]);
+  await fetch(`${baseUrl}/v1/orchestration-runs/${cancelRunId}/cancel`, { method: "POST", headers: authHeaders });
+  await waitForRun(cancelRunId, ["cancelled"]);
+
+  const budgetRunId = await createSingleRun("budget", { prompt: "exceder [usage:101,1]" }, { input: 10, output: 10 });
+  const budgetRun = await waitForRun(budgetRunId, ["failed"]);
+  assert(budgetRun.steps[0].error?.code === "token_budget_exceeded", "No se aplico el presupuesto");
+  assert(budgetRun.run.used_input_tokens === 101, "No se contabilizo el uso que excedio el presupuesto");
+
+  const timeoutRunId = await createSingleRun("timeout", {
+    prompt: "demorar [delay:1500]",
+    timeoutMs: 1000,
+    maxAttempts: 1
+  });
+  const timeoutRun = await waitForRun(timeoutRunId, ["failed"], 60);
+  assert(timeoutRun.steps[0].error?.code === "provider_timeout", "No se aplico el timeout");
+
+  const rejectRunId = await createSingleRun("reject", { prompt: "revisar", requiresApproval: true });
+  await waitForRun(rejectRunId, ["waiting_approval"]);
+  const rejectedRun = await json(await fetch(`${baseUrl}/v1/orchestration-runs/${rejectRunId}/steps/reject/reject`, {
+    method: "POST", headers: authHeaders
+  }));
+  assert(rejectedRun.payload.run.status === "rejected", "El rechazo no cerro el run");
 
   const exported = await json(await fetch(`${baseUrl}/v1/export`, { headers: authHeaders }));
   const exportedConnection = exported.payload.connections.find((item) => item.label === `smoke-${marker}`);
@@ -231,10 +384,20 @@ try {
       "isolated-git-workspace",
       "approval-hash-invalidation",
       "private-workspace-commit",
-      "queued-task"
+      "queued-task",
+      "orchestration-idempotency",
+      "dag-context-and-retry",
+      "human-approval-and-rejection",
+      "cancellation-timeout-budget"
     ]
   }));
 } finally {
+  for (const runId of orchestrationRunIds) {
+    await fetch(`${baseUrl}/v1/orchestration-runs/${runId}`, { method: "DELETE", headers: authHeaders });
+  }
+  if (providerProfileId) {
+    await fetch(`${baseUrl}/v1/provider-profiles/${providerProfileId}`, { method: "DELETE", headers: authHeaders });
+  }
   if (connectionId) {
     await fetch(`${baseUrl}/v1/connections/${connectionId}`, { method: "DELETE", headers: authHeaders });
   }

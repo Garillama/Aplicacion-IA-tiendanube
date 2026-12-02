@@ -3,10 +3,11 @@ import Fastify from "fastify";
 import { z } from "zod";
 import type { AppConfig } from "./config.js";
 import type { Database } from "./database.js";
-import { agents, connectors } from "./catalog.js";
+import { agents, connectors, tools } from "./catalog.js";
 import { GitInspector, ProjectPathError } from "./git-inspector.js";
 import { SecretVault } from "./security/secret-vault.js";
-import { createTaskQueue } from "./queue.js";
+import { createOrchestrationQueue, createTaskQueue } from "./queue.js";
+import { PlanValidationError, validatePlan } from "./orchestration-plan.js";
 import { WorkspaceError, WorkspaceManager, validateAllowedPath } from "./workspace-manager.js";
 
 const createConnectionSchema = z.object({
@@ -45,6 +46,44 @@ const cleanupWorkspaceSchema = z.object({
   confirmDiscard: z.boolean().default(false)
 });
 
+const createProviderProfileSchema = z.object({
+  provider: z.enum(["mock", "openai"]),
+  label: z.string().min(1).max(120),
+  model: z.string().min(1).max(120),
+  connectionId: z.string().uuid().nullable().default(null),
+  enabled: z.boolean().default(true),
+  config: z.record(z.string(), z.unknown()).default({})
+});
+
+const updateProviderProfileSchema = z.object({
+  label: z.string().min(1).max(120).optional(),
+  model: z.string().min(1).max(120).optional(),
+  connectionId: z.string().uuid().nullable().optional(),
+  enabled: z.boolean().optional(),
+  config: z.record(z.string(), z.unknown()).optional()
+}).refine((body) => Object.keys(body).length > 0, { message: "Se requiere al menos un cambio" });
+
+const orchestrationStepSchema = z.object({
+  key: z.string().min(1).max(64),
+  agentId: z.string().min(1),
+  providerProfileId: z.string().uuid(),
+  dependsOn: z.array(z.string().min(1).max(64)).max(20).default([]),
+  prompt: z.string().min(1).max(100_000),
+  tools: z.array(z.string().min(1)).max(30).default([]),
+  requiresApproval: z.boolean().default(false),
+  maxAttempts: z.number().int().min(1).max(5).default(2),
+  timeoutMs: z.number().int().min(1_000).max(600_000).default(600_000)
+});
+
+const createOrchestrationRunSchema = z.object({
+  idempotencyKey: z.string().min(1).max(200),
+  objective: z.string().min(1).max(10_000),
+  requireIndependentReview: z.boolean().default(false),
+  maxInputTokens: z.number().int().min(1).max(10_000_000),
+  maxOutputTokens: z.number().int().min(1).max(10_000_000),
+  steps: z.array(orchestrationStepSchema).min(1).max(50)
+});
+
 type ProjectRow = {
   id: string;
   name: string;
@@ -80,6 +119,36 @@ type WorkspaceRow = {
   cleaned_at: Date | null;
 };
 
+type ProviderProfileRow = {
+  id: string;
+  provider: "mock" | "openai";
+  label: string;
+  model: string;
+  connection_id: string | null;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  created_at: Date;
+  updated_at: Date;
+};
+
+type OrchestrationRunRow = {
+  id: string;
+  idempotency_key: string;
+  objective: string;
+  status: "queued" | "running" | "waiting_approval" | "completed" | "failed" | "cancelled" | "rejected";
+  require_independent_review: boolean;
+  max_input_tokens: number;
+  max_output_tokens: number;
+  used_input_tokens: number;
+  used_output_tokens: number;
+  cancellation_requested: boolean;
+  error: Record<string, unknown> | null;
+  created_at: Date;
+  started_at: Date | null;
+  finished_at: Date | null;
+  updated_at: Date;
+};
+
 function tokensMatch(actual: string | undefined, expected: string): boolean {
   if (!actual) return false;
   const actualBuffer = Buffer.from(actual);
@@ -87,10 +156,20 @@ function tokensMatch(actual: string | undefined, expected: string): boolean {
   return actualBuffer.byteLength === expectedBuffer.byteLength && timingSafeEqual(actualBuffer, expectedBuffer);
 }
 
+function containsSensitiveKey(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some(containsSensitiveKey);
+  return Object.entries(value).some(([key, nested]) =>
+    /(?:api.?key|access.?token|refresh.?token|password|secret|credential)/iu.test(key) ||
+    containsSensitiveKey(nested)
+  );
+}
+
 export function createApp(config: AppConfig, database: Database) {
   const app = Fastify({ logger: { level: config.appEnv === "development" ? "debug" : "info" } });
   const vault = new SecretVault(config.localEncryptionKey);
   const taskQueue = createTaskQueue(config.redisUrl);
+  const orchestrationQueue = createOrchestrationQueue(config.redisUrl);
   const gitInspector = new GitInspector(config.projectsRoot, config.projectsHostRoot);
   const workspaceManager = new WorkspaceManager(config.workspacesRoot, gitInspector);
 
@@ -130,8 +209,37 @@ export function createApp(config: AppConfig, database: Database) {
     return result.rows[0] ?? null;
   };
 
+  const enqueueRun = async (runId: string) => {
+    await orchestrationQueue.add("execute", { runId }, {
+      jobId: `${runId}-${randomUUID()}`,
+      attempts: 2,
+      backoff: { type: "exponential", delay: 500 },
+      removeOnComplete: 100,
+      removeOnFail: 100
+    });
+  };
+
+  const findRun = async (id: string): Promise<OrchestrationRunRow | null> => {
+    const result = await database.query<OrchestrationRunRow>(
+      "SELECT * FROM orchestration_runs WHERE id = $1",
+      [id]
+    );
+    return result.rows[0] ?? null;
+  };
+
+  const runDetail = async (run: OrchestrationRunRow) => {
+    const [stepsResult, eventsResult] = await Promise.all([
+      database.query("SELECT * FROM orchestration_steps WHERE run_id = $1 ORDER BY sequence", [run.id]),
+      database.query(
+        "SELECT id, step_id, event_type, payload, created_at FROM orchestration_events WHERE run_id = $1 ORDER BY id",
+        [run.id]
+      )
+    ]);
+    return { run, steps: stepsResult.rows, events: eventsResult.rows };
+  };
+
   app.addHook("onClose", async () => {
-    await taskQueue.close();
+    await Promise.all([taskQueue.close(), orchestrationQueue.close()]);
   });
 
   app.get("/health", async () => ({ status: "ok", exposure: "localhost-only" }));
@@ -152,7 +260,7 @@ export function createApp(config: AppConfig, database: Database) {
     reconnectOnNewDevice: true
   }));
 
-  app.get("/v1/catalog", async () => ({ connectors, agents }));
+  app.get("/v1/catalog", async () => ({ connectors, agents, tools }));
 
   app.get("/v1/connections", async () => {
     const result = await database.query(`
@@ -185,8 +293,301 @@ export function createApp(config: AppConfig, database: Database) {
 
   app.delete("/v1/connections/:id", async (request, reply) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-    const result = await database.query("DELETE FROM connections WHERE id = $1 RETURNING id", [id]);
-    if (!result.rowCount) return reply.code(404).send({ error: "connection_not_found" });
+    try {
+      const result = await database.query("DELETE FROM connections WHERE id = $1 RETURNING id", [id]);
+      if (!result.rowCount) return reply.code(404).send({ error: "connection_not_found" });
+      return reply.code(204).send();
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "23503") {
+        return reply.code(409).send({ error: "connection_in_use" });
+      }
+      throw error;
+    }
+  });
+
+  app.get("/v1/provider-profiles", async () => {
+    const result = await database.query<ProviderProfileRow>(
+      "SELECT * FROM provider_profiles ORDER BY created_at DESC"
+    );
+    return { profiles: result.rows };
+  });
+
+  app.post("/v1/provider-profiles", async (request, reply) => {
+    const body = createProviderProfileSchema.parse(request.body);
+    if (containsSensitiveKey(body.config)) {
+      return reply.code(400).send({ error: "secrets_must_use_connection" });
+    }
+    if (body.connectionId) {
+      const connection = await database.query<{ provider: string }>(
+        "SELECT provider FROM connections WHERE id = $1",
+        [body.connectionId]
+      );
+      if (!connection.rowCount) return reply.code(400).send({ error: "connection_not_found" });
+      if (connection.rows[0]!.provider !== body.provider) {
+        return reply.code(400).send({ error: "provider_connection_mismatch" });
+      }
+    }
+    if (body.provider === "mock" && body.connectionId) {
+      return reply.code(400).send({ error: "mock_connection_not_allowed" });
+    }
+    const id = randomUUID();
+    const result = await database.query<ProviderProfileRow>(
+      `INSERT INTO provider_profiles (id, provider, label, model, connection_id, enabled, config)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING *`,
+      [id, body.provider, body.label, body.model, body.connectionId, body.enabled, body.config]
+    );
+    return reply.code(201).send({ profile: result.rows[0] });
+  });
+
+  app.patch("/v1/provider-profiles/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = updateProviderProfileSchema.parse(request.body);
+    if (body.config && containsSensitiveKey(body.config)) {
+      return reply.code(400).send({ error: "secrets_must_use_connection" });
+    }
+    const currentResult = await database.query<ProviderProfileRow>(
+      "SELECT * FROM provider_profiles WHERE id = $1",
+      [id]
+    );
+    if (!currentResult.rowCount) return reply.code(404).send({ error: "provider_profile_not_found" });
+    const current = currentResult.rows[0]!;
+    const connectionId = body.connectionId === undefined ? current.connection_id : body.connectionId;
+    if (connectionId) {
+      const connection = await database.query<{ provider: string }>(
+        "SELECT provider FROM connections WHERE id = $1",
+        [connectionId]
+      );
+      if (!connection.rowCount) return reply.code(400).send({ error: "connection_not_found" });
+      if (connection.rows[0]!.provider !== current.provider) {
+        return reply.code(400).send({ error: "provider_connection_mismatch" });
+      }
+    }
+    if (current.provider === "mock" && connectionId) {
+      return reply.code(400).send({ error: "mock_connection_not_allowed" });
+    }
+    const result = await database.query<ProviderProfileRow>(
+      `UPDATE provider_profiles
+       SET label = $2, model = $3, connection_id = $4, enabled = $5, config = $6, updated_at = now()
+       WHERE id = $1 RETURNING *`,
+      [id, body.label ?? current.label, body.model ?? current.model, connectionId,
+        body.enabled ?? current.enabled, body.config ?? current.config]
+    );
+    return { profile: result.rows[0] };
+  });
+
+  app.delete("/v1/provider-profiles/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    try {
+      const result = await database.query("DELETE FROM provider_profiles WHERE id = $1 RETURNING id", [id]);
+      if (!result.rowCount) return reply.code(404).send({ error: "provider_profile_not_found" });
+      return reply.code(204).send();
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "23503") {
+        return reply.code(409).send({ error: "provider_profile_in_use" });
+      }
+      throw error;
+    }
+  });
+
+  app.get("/v1/orchestration-runs", async () => {
+    const result = await database.query<OrchestrationRunRow>(
+      "SELECT * FROM orchestration_runs ORDER BY created_at DESC"
+    );
+    return { runs: result.rows };
+  });
+
+  app.get("/v1/orchestration-runs/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const run = await findRun(id);
+    if (!run) return reply.code(404).send({ error: "orchestration_run_not_found" });
+    return runDetail(run);
+  });
+
+  app.post("/v1/orchestration-runs", async (request, reply) => {
+    const body = createOrchestrationRunSchema.parse(request.body);
+    validatePlan(body.steps, body.requireIndependentReview);
+
+    const existing = await database.query<OrchestrationRunRow>(
+      "SELECT * FROM orchestration_runs WHERE idempotency_key = $1",
+      [body.idempotencyKey]
+    );
+    if (existing.rowCount) {
+      const run = existing.rows[0]!;
+      if (["queued", "running"].includes(run.status)) await enqueueRun(run.id);
+      return reply.code(200).send(await runDetail(run));
+    }
+
+    const profileIds = [...new Set(body.steps.map((step) => step.providerProfileId))];
+    const profileResult = await database.query<{ id: string; enabled: boolean }>(
+      "SELECT id, enabled FROM provider_profiles WHERE id = ANY($1::uuid[])",
+      [profileIds]
+    );
+    const profiles = new Map(profileResult.rows.map((profile) => [profile.id, profile]));
+    const missing = profileIds.filter((id) => !profiles.has(id));
+    if (missing.length) return reply.code(400).send({ error: "provider_profile_not_found", ids: missing });
+    const disabled = profileIds.filter((id) => !profiles.get(id)!.enabled);
+    if (disabled.length) return reply.code(400).send({ error: "provider_profile_disabled", ids: disabled });
+
+    const runId = randomUUID();
+    const client = await database.connect();
+    let run!: OrchestrationRunRow;
+    try {
+      await client.query("BEGIN");
+      const runResult = await client.query<OrchestrationRunRow>(
+        `INSERT INTO orchestration_runs (
+           id, idempotency_key, objective, status, require_independent_review,
+           max_input_tokens, max_output_tokens
+         ) VALUES ($1, $2, $3, 'queued', $4, $5, $6)
+         RETURNING *`,
+        [runId, body.idempotencyKey, body.objective, body.requireIndependentReview,
+          body.maxInputTokens, body.maxOutputTokens]
+      );
+      run = runResult.rows[0]!;
+      for (const [sequence, step] of body.steps.entries()) {
+        await client.query(
+          `INSERT INTO orchestration_steps (
+             id, run_id, step_key, sequence, agent_id, provider_profile_id, status,
+             dependencies, prompt, tool_names, requires_approval, max_attempts, timeout_ms
+           ) VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9, $10, $11, $12)`,
+          [randomUUID(), runId, step.key, sequence, step.agentId, step.providerProfileId,
+            JSON.stringify(step.dependsOn), step.prompt, JSON.stringify(step.tools),
+            step.requiresApproval, step.maxAttempts, step.timeoutMs]
+        );
+      }
+      await client.query(
+        "INSERT INTO orchestration_events (run_id, event_type, payload) VALUES ($1, 'run.queued', $2)",
+        [runId, { stepCount: body.steps.length }]
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
+        const raced = await database.query<OrchestrationRunRow>(
+          "SELECT * FROM orchestration_runs WHERE idempotency_key = $1",
+          [body.idempotencyKey]
+        );
+        if (raced.rowCount) return reply.code(200).send(await runDetail(raced.rows[0]!));
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+    await enqueueRun(run.id);
+    return reply.code(202).send(await runDetail(run));
+  });
+
+  app.post("/v1/orchestration-runs/:id/cancel", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const run = await findRun(id);
+    if (!run) return reply.code(404).send({ error: "orchestration_run_not_found" });
+    if (["completed", "failed", "cancelled", "rejected"].includes(run.status)) {
+      return { run };
+    }
+    const result = await database.query<OrchestrationRunRow>(
+      `UPDATE orchestration_runs SET cancellation_requested = true, updated_at = now()
+       WHERE id = $1 RETURNING *`,
+      [id]
+    );
+    await database.query(
+      "INSERT INTO orchestration_events (run_id, event_type) VALUES ($1, 'run.cancellation_requested')",
+      [id]
+    );
+    await enqueueRun(id);
+    return reply.code(202).send({ run: result.rows[0] });
+  });
+
+  app.post("/v1/orchestration-runs/:runId/steps/:stepKey/approve", async (request, reply) => {
+    const { runId, stepKey } = z.object({
+      runId: z.string().uuid(),
+      stepKey: z.string().min(1).max(64)
+    }).parse(request.params);
+    const approved = await database.query(
+      `UPDATE orchestration_steps SET status = 'completed', updated_at = now()
+       WHERE run_id = $1 AND step_key = $2 AND status = 'waiting_approval'
+       RETURNING id`,
+      [runId, stepKey]
+    );
+    if (!approved.rowCount) {
+      const run = await findRun(runId);
+      return reply.code(run ? 409 : 404).send({
+        error: run ? "step_not_waiting_approval" : "orchestration_run_not_found"
+      });
+    }
+    await database.query(
+      `UPDATE orchestration_runs SET status = 'queued', updated_at = now()
+       WHERE id = $1 AND status = 'waiting_approval'`,
+      [runId]
+    );
+    await database.query(
+      `INSERT INTO orchestration_events (run_id, step_id, event_type, payload)
+       VALUES ($1, $2, 'step.approved', $3)`,
+      [runId, approved.rows[0]!.id, { stepKey }]
+    );
+    await enqueueRun(runId);
+    const run = await findRun(runId);
+    return reply.code(202).send(await runDetail(run!));
+  });
+
+  app.post("/v1/orchestration-runs/:runId/steps/:stepKey/reject", async (request, reply) => {
+    const { runId, stepKey } = z.object({
+      runId: z.string().uuid(),
+      stepKey: z.string().min(1).max(64)
+    }).parse(request.params);
+    const client = await database.connect();
+    try {
+      await client.query("BEGIN");
+      const rejected = await client.query(
+        `UPDATE orchestration_steps SET status = 'rejected', finished_at = now(), updated_at = now()
+         WHERE run_id = $1 AND step_key = $2 AND status = 'waiting_approval' RETURNING id`,
+        [runId, stepKey]
+      );
+      if (!rejected.rowCount) {
+        await client.query("ROLLBACK");
+        const run = await findRun(runId);
+        return reply.code(run ? 409 : 404).send({
+          error: run ? "step_not_waiting_approval" : "orchestration_run_not_found"
+        });
+      }
+      await client.query(
+        `UPDATE orchestration_steps SET status = 'cancelled', finished_at = now(), updated_at = now()
+         WHERE run_id = $1 AND status = 'pending'`,
+        [runId]
+      );
+      await client.query(
+        `UPDATE orchestration_runs SET status = 'rejected', finished_at = now(), updated_at = now()
+         WHERE id = $1`,
+        [runId]
+      );
+      await client.query(
+        `INSERT INTO orchestration_events (run_id, step_id, event_type, payload)
+         VALUES ($1, $2, 'step.rejected', $3)`,
+        [runId, rejected.rows[0]!.id, { stepKey }]
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+    const run = await findRun(runId);
+    return runDetail(run!);
+  });
+
+  app.delete("/v1/orchestration-runs/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query(
+      `DELETE FROM orchestration_runs WHERE id = $1
+       AND status IN ('completed', 'failed', 'cancelled', 'rejected') RETURNING id`,
+      [id]
+    );
+    if (!result.rowCount) {
+      const run = await findRun(id);
+      return reply.code(run ? 409 : 404).send({
+        error: run ? "orchestration_run_not_terminal" : "orchestration_run_not_found"
+      });
+    }
     return reply.code(204).send();
   });
 
@@ -505,6 +906,9 @@ export function createApp(config: AppConfig, database: Database) {
     if (error instanceof WorkspaceError) {
       const status = error.code === "approval_invalidated" ? 409 : 400;
       return reply.code(status).send({ error: error.code, message: error.message });
+    }
+    if (error instanceof PlanValidationError) {
+      return reply.code(400).send({ error: error.code, message: error.message });
     }
     app.log.error(error);
     return reply.code(500).send({ error: "internal_error" });

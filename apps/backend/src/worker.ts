@@ -1,11 +1,13 @@
 import { Worker } from "bullmq";
 import { loadConfig } from "./config.js";
 import { createDatabase, runMigrations } from "./database.js";
-import { redisConnectionFromUrl, TASK_QUEUE } from "./queue.js";
+import { OrchestrationEngine } from "./orchestration-engine.js";
+import { ORCHESTRATION_QUEUE, redisConnectionFromUrl, TASK_QUEUE } from "./queue.js";
 
 const config = loadConfig();
 const database = createDatabase(config.databaseUrl);
 await runMigrations(database);
+const orchestrationEngine = new OrchestrationEngine(database);
 
 async function executeTask(taskId: string, signal: AbortSignal) {
   const taskResult = await database.query("SELECT * FROM tasks WHERE id = $1", [taskId]);
@@ -74,8 +76,24 @@ worker.on("failed", (job, error) => {
   console.error(`Tarea ${job?.id ?? "desconocida"} fallo:`, error.message);
 });
 
+const orchestrationWorker = new Worker(
+  ORCHESTRATION_QUEUE,
+  async (job) => {
+    await orchestrationEngine.execute(String(job.data.runId));
+  },
+  {
+    connection: redisConnectionFromUrl(config.redisUrl),
+    concurrency: 2,
+    lockDuration: config.taskTimeoutMs
+  }
+);
+
+orchestrationWorker.on("failed", (job, error) => {
+  console.error(`Orquestacion ${job?.data.runId ?? "desconocida"} fallo:`, error.message);
+});
+
 const shutdown = async () => {
-  await worker.close();
+  await Promise.all([worker.close(), orchestrationWorker.close()]);
   await database.end();
 };
 

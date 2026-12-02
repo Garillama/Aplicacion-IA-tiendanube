@@ -82,10 +82,30 @@ El contenedor no recibe credenciales Git del anfitrion. Los remotos privados que
 requieran autenticacion se conectaran mediante un flujo local especifico en un
 hito posterior.
 
+## Orquestacion local
+
+La API permite registrar perfiles neutrales `mock` y `openai`, crear planes DAG
+de hasta 50 pasos y asignar un agente y proveedor distinto a cada paso. El motor
+conserva dependencias, intentos, uso de tokens, salidas y eventos en PostgreSQL;
+BullMQ ejecuta los runs en el worker local.
+
+- Una `idempotencyKey` reutilizada devuelve el mismo run.
+- Cada agente solo puede recibir las herramientas declaradas en el catalogo.
+- Las herramientas de escritura privada fuerzan un gate de aprobacion.
+- Los pasos admiten reintentos, timeout de hasta 10 minutos y cancelacion activa.
+- Un plan puede exigir revision independiente antes de continuar.
+- Los perfiles no aceptan secretos dentro de `config`; deben referenciar una
+  conexion local cifrada.
+
+El proveedor `mock` es ejecutable y determinista para desarrollo y QA. Los
+perfiles OpenAI ya se pueden registrar, pero su invocacion permanece desactivada
+hasta conectar una credencial local y autorizar una prueba externa. No se hace
+ninguna llamada a servicios de IA durante el smoke test.
+
 ## Servicios
 
 - `api`: configuracion, conexiones, catalogo, tareas y exportacion segura.
-- `worker`: procesa trabajos en segundo plano con timeout predeterminado de 10 minutos.
+- `worker`: procesa tareas y DAGs en segundo plano con timeout predeterminado de 10 minutos.
 - `db`: PostgreSQL para estado persistente local.
 - `redis`: cola y coordinacion temporal.
 
@@ -97,10 +117,10 @@ con permisos por herramienta en una fase posterior.
 
 ## Estado del producto
 
-La base implementa infraestructura local, catalogo de conectores y agentes,
-almacenamiento cifrado de secretos, exportacion sin credenciales, cola de tareas
-y registro/inspeccion de proyectos Git, ademas de worktrees privados con revision,
-aprobacion, commit, push explicito y limpieza. Los adaptadores
-OAuth/API de Tiendanube, Search Console, Figma, Ubersuggest y proveedores de IA
-todavia no ejecutan operaciones externas.
+La base implementa infraestructura local, catalogo de conectores/agentes/herramientas,
+almacenamiento cifrado de secretos, exportacion sin credenciales, proyectos Git,
+worktrees privados y un motor DAG con perfiles de proveedor, permisos, revision,
+presupuestos, reintentos, cancelacion y eventos. Los adaptadores OAuth/API de
+Tiendanube, Search Console, Figma y Ubersuggest, asi como la ejecucion real de
+OpenAI, todavia no realizan operaciones externas.
 

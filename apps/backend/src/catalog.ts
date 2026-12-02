@@ -68,12 +68,25 @@ export const connectors: ConnectorDefinition[] = [
 ];
 
 export const agents = [
-  { id: "orchestrator", name: "Orquestador", capabilities: ["tasks.plan", "tasks.delegate", "reports.create"] },
-  { id: "tiendanube-builder", name: "Constructor Tiendanube", capabilities: ["storefront.read", "storefront.propose", "storefront.write"] },
-  { id: "seo", name: "SEO e indexacion", capabilities: ["seo.audit", "schema.audit", "url-inspection.read"] },
-  { id: "performance", name: "Rendimiento", capabilities: ["performance.audit", "network.inspect"] },
-  { id: "figma", name: "Figma a Tiendanube", capabilities: ["figma.read", "storefront.propose"] },
-  { id: "reviewer", name: "Revisor", capabilities: ["diff.read", "qa.review"] },
-  { id: "reporter", name: "Reportes", capabilities: ["reports.create", "artifacts.write"] }
+  { id: "orchestrator", name: "Orquestador", capabilities: ["tasks.plan", "tasks.delegate", "reports.create"], tools: ["context.read", "run.summarize"] },
+  { id: "tiendanube-builder", name: "Constructor Tiendanube", capabilities: ["storefront.read", "storefront.propose", "storefront.write"], tools: ["context.read", "project.inspect", "workspace.propose"] },
+  { id: "seo", name: "SEO e indexacion", capabilities: ["seo.audit", "schema.audit", "url-inspection.read"], tools: ["context.read", "seo.inspect"] },
+  { id: "performance", name: "Rendimiento", capabilities: ["performance.audit", "network.inspect"], tools: ["context.read", "performance.inspect"] },
+  { id: "figma", name: "Figma a Tiendanube", capabilities: ["figma.read", "storefront.propose"], tools: ["context.read", "figma.inspect", "workspace.propose"] },
+  { id: "reviewer", name: "Revisor", capabilities: ["diff.read", "qa.review"], tools: ["context.read", "diff.inspect", "qa.inspect"] },
+  { id: "reporter", name: "Reportes", capabilities: ["reports.create", "artifacts.write"], tools: ["context.read", "run.summarize", "report.propose"] }
+] as const;
+
+export const tools = [
+  { id: "context.read", risk: "read", approval: "never" },
+  { id: "run.summarize", risk: "read", approval: "never" },
+  { id: "project.inspect", risk: "read", approval: "never" },
+  { id: "seo.inspect", risk: "read", approval: "never" },
+  { id: "performance.inspect", risk: "read", approval: "never" },
+  { id: "figma.inspect", risk: "read", approval: "never" },
+  { id: "diff.inspect", risk: "read", approval: "never" },
+  { id: "qa.inspect", risk: "read", approval: "never" },
+  { id: "workspace.propose", risk: "write-private", approval: "step" },
+  { id: "report.propose", risk: "write-private", approval: "step" }
 ] as const;
 
