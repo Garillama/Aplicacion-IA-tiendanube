@@ -10,8 +10,8 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: siguiente `004-orchestration-and-providers`, pendiente de especificar.
-- Estado: hito 003 completo y publicado.
+- Hito activo: `004-orchestration-and-providers`.
+- Estado: especificacion aprobada; implementacion pendiente.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 4 pruebas, build y smoke del hito 002 aprobados.
   La raiz de proyectos esta montada read-only, la inspeccion no modifica Git,
@@ -19,10 +19,10 @@ dispositivo debe volver a conectar sus cuentas.
 - Ultimo punto verificado: 8 pruebas, build, Compose y smoke aprobados; espejo y
   worktree privados no modifican la fuente, el hash invalida cambios posteriores,
   push/reintento funcionan contra remoto temporal y no quedan residuos.
-- Tarea activa: definir el nucleo de orquestacion y adaptadores de proveedores de IA.
-- Siguiente accion exacta: especificar contratos de modelo, herramientas, DAG, limites y supervision antes de conectar un proveedor real.
+- Tarea activa: crear persistencia, contratos neutrales y proveedor mock.
+- Siguiente accion exacta: implementar migracion y pruebas del validador DAG antes de conectar API/worker.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `0d7cc98`.
+- Ultimo commit remoto: `103c262`.
 
 ## Hoja de ruta
 
