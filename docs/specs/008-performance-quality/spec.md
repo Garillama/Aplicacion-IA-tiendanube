@@ -1,6 +1,6 @@
 # Especificacion 008 — Rendimiento y calidad
 
-Estado: activa
+Estado: completada
 
 ## Resultado esperado
 

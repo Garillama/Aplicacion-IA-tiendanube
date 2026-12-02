@@ -10,18 +10,20 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `008-rendimiento-calidad`.
-- Estado: especificacion 008 activa; implementacion pendiente.
+- Hito activo: `009-reportes-artefactos` pendiente de especificacion.
+- Estado: hito 008 completado; siguiente paso es especificar reportes y
+  procedencia sobre los artefactos existentes.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: check, 50 pruebas, build, migraciones 0001–0007 desde
-  base vacia y smoke Docker aprobados. Figma dispone de token manual/OAuth PKCE,
-  contexto y captura de nodo, tokens/assets sanitizados y propuesta Ipanema con
-  hash. QA no uso Internet, cuentas, diseños ni tiendas reales.
-- Tarea activa: implementar motor local de rendimiento y calidad.
-- Siguiente accion exacta: probar privacidad URL, umbrales y separacion INP/TBT
-  antes de persistir auditorias o comparaciones.
+- Ultimo punto verificado: check, 57 pruebas, build, migraciones 0001–0008 desde
+  base vacia y smoke Docker aprobados. El motor de calidad ingiere evidencia
+  saneada, separa campo/laboratorio, analiza red, accesibilidad y responsive y
+  compara perfiles equivalentes. QA no uso Internet, navegador, cuentas,
+  diseños, temas ni tiendas reales.
+- Tarea activa: ninguna; cierre documental y remoto del hito 008.
+- Siguiente accion exacta: crear la especificacion 009 para reportes y
+  artefactos con procedencia y exportacion local segura.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `a0a1551`.
+- Ultimo commit funcional remoto: pendiente del cierre 008.
 
 ## Hoja de ruta
 
@@ -98,11 +100,11 @@ dispositivo debe volver a conectar sus cuentas.
 
 ### 008 — Rendimiento y calidad
 
-- [ ] Rastreo y cascada de red.
-- [ ] Deteccion de solicitudes duplicadas.
-- [ ] Imagenes, fuentes, CSS, JavaScript y terceros.
-- [ ] Accesibilidad y responsive.
-- [ ] Comparaciones antes/despues con evidencia.
+- [x] Rastreo y cascada de red sobre evidencia normalizada.
+- [x] Deteccion de solicitudes duplicadas con huellas privadas.
+- [x] Imagenes, fuentes, CSS, JavaScript y terceros.
+- [x] Accesibilidad y responsive sin certificacion automatica.
+- [x] Comparaciones antes/despues con perfiles equivalentes.
 
 ### 009 — Reportes y artefactos
 

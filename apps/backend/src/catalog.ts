@@ -84,7 +84,7 @@ export const agents = [
   { id: "orchestrator", name: "Orquestador", capabilities: ["tasks.plan", "tasks.delegate", "reports.create"], tools: ["context.read", "run.summarize"] },
   { id: "tiendanube-builder", name: "Constructor Tiendanube", capabilities: ["storefront.read", "storefront.propose", "storefront.write"], tools: ["context.read", "tiendanube.read", "project.inspect", "workspace.propose", "tiendanube.propose"] },
   { id: "seo", name: "SEO e indexacion", capabilities: ["seo.audit", "schema.audit", "url-inspection.read"], tools: ["context.read", "seo.inspect", "search-console.read", "ubersuggest.read"] },
-  { id: "performance", name: "Rendimiento", capabilities: ["performance.audit", "network.inspect"], tools: ["context.read", "performance.inspect"] },
+  { id: "performance", name: "Rendimiento y calidad", capabilities: ["performance.audit", "network.inspect", "accessibility.audit", "responsive.audit", "quality.compare"], tools: ["context.read", "performance.inspect", "qa.inspect"] },
   { id: "figma", name: "Figma a Tiendanube", capabilities: ["figma.read", "design-context.extract", "storefront.propose"], tools: ["context.read", "figma.inspect", "workspace.propose"] },
   { id: "reviewer", name: "Revisor", capabilities: ["diff.read", "qa.review"], tools: ["context.read", "diff.inspect", "qa.inspect"] },
   { id: "reporter", name: "Reportes", capabilities: ["reports.create", "artifacts.write"], tools: ["context.read", "run.summarize", "report.propose"] }

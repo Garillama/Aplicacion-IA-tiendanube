@@ -41,6 +41,8 @@ let seoAuditId;
 let searchConsoleConnectionId;
 let ubersuggestConnectionId;
 let figmaConnectionId;
+let qualityBeforeId;
+let qualityAfterId;
 const orchestrationRunIds = new Set();
 
 async function gitSnapshot() {
@@ -307,6 +309,65 @@ try {
   await fetch(`${baseUrl}/v1/connections/${figmaConnectionId}`, { method: "DELETE", headers: authHeaders });
   figmaConnectionId = undefined;
 
+  const qualityProfile = {
+    device: "mobile", viewportWidth: 390, viewportHeight: 844,
+    networkProfile: "slow-4g", cacheMode: "cold", source: "synthetic", runs: 3
+  };
+  const qualityBefore = await json(await fetch(`${baseUrl}/v1/quality/audits`, {
+    method: "POST", headers: jsonHeaders, body: JSON.stringify({
+      targetUrl: `https://shop.example/products/demo?token=${temporarySecret}`,
+      profile: qualityProfile,
+      metrics: [
+        { name: "lcp", value: 4500, scope: "lab" },
+        { name: "tbt", value: 650, scope: "lab" },
+        { name: "inp", value: 180, scope: "field", percentile: 75 }
+      ],
+      requests: [
+        { url: "https://shop.example/app.js?v=1", method: "GET", resourceType: "script", startMs: 0, endMs: 200, encodedBytes: 300000, status: 200 },
+        { url: "https://shop.example/app.js?v=1", method: "GET", resourceType: "script", startMs: 210, endMs: 300, encodedBytes: 300000, status: 200 }
+      ],
+      accessibilityIssues: [{ ruleId: "button-name", impact: "serious", wcagTags: ["wcag412"], nodeCount: 1 }],
+      manualAccessibility: [{ check: "keyboard", status: "pending" }],
+      viewports: [{ width: 390, height: 844, scrollWidth: 430 }],
+      observedAt: "2026-12-01T00:00:00.000Z"
+    })
+  }));
+  assert(qualityBefore.response.status === 201, "No se creo linea base de calidad");
+  qualityBeforeId = qualityBefore.payload.audit.id;
+  assert(!JSON.stringify(qualityBefore.payload).includes(temporarySecret), "Auditoria persistio valor privado de query");
+  assert(qualityBefore.payload.audit.network_summary.duplicateGroups.length === 1, "No detecto solicitud duplicada");
+  assert(qualityBefore.payload.audit.accessibility_summary.certification === "not_a_wcag_conformance_certification", "Auditoria certifico WCAG indebidamente");
+
+  const qualityAfter = await json(await fetch(`${baseUrl}/v1/quality/audits`, {
+    method: "POST", headers: jsonHeaders, body: JSON.stringify({
+      targetUrl: `https://shop.example/products/demo?token=${temporarySecret}`,
+      profile: qualityProfile,
+      metrics: [
+        { name: "lcp", value: 3000, scope: "lab" },
+        { name: "tbt", value: 300, scope: "lab" },
+        { name: "inp", value: 180, scope: "field", percentile: 75 }
+      ],
+      requests: [{ url: "https://shop.example/app.js?v=1", method: "GET", resourceType: "script", startMs: 0, endMs: 180, encodedBytes: 250000, status: 200 }],
+      accessibilityIssues: [],
+      manualAccessibility: [{ check: "keyboard", status: "passed" }],
+      viewports: [{ width: 390, height: 844, scrollWidth: 390 }],
+      observedAt: "2026-12-02T00:00:00.000Z"
+    })
+  }));
+  assert(qualityAfter.response.status === 201, "No se creo auditoria posterior");
+  qualityAfterId = qualityAfter.payload.audit.id;
+  const qualityComparison = await json(await fetch(`${baseUrl}/v1/quality/comparisons`, {
+    method: "POST", headers: jsonHeaders,
+    body: JSON.stringify({ beforeAuditId: qualityBeforeId, afterAuditId: qualityAfterId })
+  }));
+  assert(qualityComparison.response.status === 201, "No se compararon auditorias equivalentes");
+  assert(qualityComparison.payload.comparison.result.metricDeltas.find((metric) => metric.name === "lcp")?.delta === -1500, "Delta LCP incorrecto");
+  assert(qualityComparison.payload.comparison.result.inpFromTbt === false, "Comparacion confundio TBT con INP");
+  await fetch(`${baseUrl}/v1/quality/audits/${qualityBeforeId}`, { method: "DELETE", headers: authHeaders });
+  qualityBeforeId = undefined;
+  await fetch(`${baseUrl}/v1/quality/audits/${qualityAfterId}`, { method: "DELETE", headers: authHeaders });
+  qualityAfterId = undefined;
+
   const createdProfile = await json(await fetch(`${baseUrl}/v1/provider-profiles`, {
     method: "POST",
     headers: jsonHeaders,
@@ -564,6 +625,7 @@ try {
       "search-console-pkce-readonly",
       "ubersuggest-official-mcp-session",
       "figma-oauth-pkce-minimal-scope",
+      "performance-quality-comparison",
       "secret-free-export",
       "read-only-git-project",
       "isolated-git-workspace",
@@ -588,6 +650,12 @@ try {
   }
   if (figmaConnectionId) {
     await fetch(`${baseUrl}/v1/connections/${figmaConnectionId}`, { method: "DELETE", headers: authHeaders });
+  }
+  if (qualityBeforeId) {
+    await fetch(`${baseUrl}/v1/quality/audits/${qualityBeforeId}`, { method: "DELETE", headers: authHeaders });
+  }
+  if (qualityAfterId) {
+    await fetch(`${baseUrl}/v1/quality/audits/${qualityAfterId}`, { method: "DELETE", headers: authHeaders });
   }
   if (taskId) {
     await fetch(`${baseUrl}/v1/tasks/${taskId}`, { method: "DELETE", headers: authHeaders });

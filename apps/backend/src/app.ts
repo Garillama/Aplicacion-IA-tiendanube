@@ -46,6 +46,16 @@ import {
   sanitizeFigmaNode,
   sanitizeFigmaVariables
 } from "./figma-design-context.js";
+import {
+  analyzeQualityEvidence,
+  compareQualityAudits,
+  type AccessibilityIssueInput,
+  type ManualAccessibilityCheck,
+  type MetricInput,
+  type NetworkRequestInput,
+  type QualityProfile,
+  type ResponsiveViewportInput
+} from "./quality-engine.js";
 
 const createConnectionSchema = z.object({
   provider: z.string().min(1),
@@ -169,6 +179,74 @@ const createFigmaInspectionSchema = z.object({
 });
 const updateFigmaProposalSchema = z.object({
   proposal: z.record(z.string(), z.unknown()).refine((value) => JSON.stringify(value).length <= 500_000, "proposal_too_large")
+});
+
+const httpEvidenceUrlSchema = z.string().url().max(2_048).refine((value) => {
+  const parsed = new URL(value);
+  return (parsed.protocol === "http:" || parsed.protocol === "https:") && !parsed.username && !parsed.password;
+}, "http_url_without_credentials_required");
+const qualityProfileSchema = z.object({
+  device: z.enum(["mobile", "desktop"]),
+  viewportWidth: z.number().int().min(240).max(10_000),
+  viewportHeight: z.number().int().min(240).max(10_000),
+  networkProfile: z.string().min(1).max(100),
+  cacheMode: z.enum(["cold", "warm"]),
+  source: z.enum(["crux", "lighthouse", "devtools", "axe", "manual", "synthetic"]),
+  runs: z.number().int().min(1).max(100)
+});
+const metricInputSchema = z.object({
+  name: z.enum(["ttfb", "fcp", "lcp", "inp", "tbt", "cls", "speed-index"]),
+  value: z.number().finite().min(0),
+  scope: z.enum(["field", "lab"]),
+  percentile: z.number().int().min(1).max(100).optional()
+});
+const networkRequestSchema = z.object({
+  url: httpEvidenceUrlSchema,
+  initiatorUrl: httpEvidenceUrlSchema.optional(),
+  method: z.string().min(1).max(10),
+  resourceType: z.enum(["document", "script", "stylesheet", "image", "font", "media", "fetch", "xhr", "other"]),
+  startMs: z.number().finite().min(0).max(3_600_000),
+  endMs: z.number().finite().min(0).max(3_600_000),
+  encodedBytes: z.number().int().min(0).max(2_000_000_000),
+  status: z.number().int().min(0).max(599),
+  fromCache: z.boolean().optional(),
+  redirectHops: z.number().int().min(0).max(20).optional(),
+  renderBlockingMs: z.number().finite().min(0).max(600_000).optional(),
+  element: z.object({
+    renderedWidth: z.number().finite().positive().max(100_000).optional(),
+    naturalWidth: z.number().finite().positive().max(100_000).optional(),
+    loading: z.enum(["lazy", "eager", "auto"]).optional(),
+    fetchPriority: z.enum(["high", "low", "auto"]).optional(),
+    isLcp: z.boolean().optional()
+  }).optional()
+});
+const accessibilityIssueSchema = z.object({
+  ruleId: z.string().regex(/^[a-z0-9-]{1,100}$/u),
+  impact: z.enum(["critical", "serious", "moderate", "minor"]),
+  wcagTags: z.array(z.string().regex(/^[a-zA-Z0-9.-]{1,50}$/u)).max(20),
+  nodeCount: z.number().int().min(1).max(100_000)
+});
+const manualAccessibilitySchema = z.object({
+  check: z.enum(["keyboard", "focus", "zoom-200", "reflow-320", "target-size-24", "reduced-motion"]),
+  status: z.enum(["passed", "failed", "pending"]),
+  note: z.string().max(500).optional()
+});
+const responsiveViewportSchema = z.object({
+  width: z.number().int().min(240).max(10_000),
+  height: z.number().int().min(240).max(10_000),
+  scrollWidth: z.number().int().min(0).max(100_000),
+  bidirectionalException: z.boolean().optional(),
+  missingAccessibleNames: z.number().int().min(0).max(100_000).optional()
+});
+const createQualityAuditSchema = z.object({
+  targetUrl: httpEvidenceUrlSchema,
+  profile: qualityProfileSchema,
+  metrics: z.array(metricInputSchema).max(20).default([]),
+  requests: z.array(networkRequestSchema).max(2_000).default([]),
+  accessibilityIssues: z.array(accessibilityIssueSchema).max(1_000).default([]),
+  manualAccessibility: z.array(manualAccessibilitySchema).max(20).default([]),
+  viewports: z.array(responsiveViewportSchema).max(20).default([]),
+  observedAt: z.iso.datetime()
 });
 
 const createTaskSchema = z.object({
@@ -300,6 +378,23 @@ type OrchestrationRunRow = {
   created_at: Date;
   started_at: Date | null;
   finished_at: Date | null;
+  updated_at: Date;
+};
+
+type QualityAuditRow = {
+  id: string;
+  target_url: string;
+  target_fingerprint: string;
+  status: "completed" | "failed";
+  profile: QualityProfile;
+  metrics: ReturnType<typeof analyzeQualityEvidence>["metrics"];
+  network_summary: ReturnType<typeof analyzeQualityEvidence>["network"];
+  accessibility_summary: ReturnType<typeof analyzeQualityEvidence>["accessibility"];
+  responsive_summary: ReturnType<typeof analyzeQualityEvidence>["responsive"];
+  findings: ReturnType<typeof analyzeQualityEvidence>["findings"];
+  evidence_summary: ReturnType<typeof analyzeQualityEvidence>["evidenceSummary"];
+  observed_at: Date;
+  created_at: Date;
   updated_at: Date;
 };
 
@@ -480,6 +575,26 @@ export function createApp(config: AppConfig, database: Database) {
     }
     const authMode = connection.config.authMode === "manual" ? "manual" : "oauth";
     return { client: new FigmaClient(secrets.accessToken, fetch, authMode), connection };
+  };
+
+  const hydrateQualityAudit = (row: QualityAuditRow): ReturnType<typeof analyzeQualityEvidence> => {
+    const target = new URL(row.target_url);
+    return {
+      target: {
+        displayUrl: row.target_url,
+        origin: target.origin,
+        path: target.pathname,
+        queryKeys: row.target_url.includes("?") ? row.target_url.split("?")[1]!.split("&").filter(Boolean) : [],
+        fingerprint: row.target_fingerprint
+      },
+      profile: row.profile,
+      metrics: row.metrics,
+      network: row.network_summary,
+      accessibility: row.accessibility_summary,
+      responsive: row.responsive_summary,
+      findings: row.findings,
+      evidenceSummary: row.evidence_summary
+    };
   };
 
   const findRun = async (id: string): Promise<OrchestrationRunRow | null> => {
@@ -1478,6 +1593,89 @@ export function createApp(config: AppConfig, database: Database) {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
     const result = await database.query("DELETE FROM figma_inspections WHERE id = $1 RETURNING id", [id]);
     if (!result.rowCount) return reply.code(404).send({ error: "figma_inspection_not_found" });
+    return reply.code(204).send();
+  });
+
+  app.get("/v1/quality/audits", async (request) => {
+    const query = z.object({ targetFingerprint: z.string().regex(/^[0-9a-f]{64}$/u).optional() }).parse(request.query ?? {});
+    const result = query.targetFingerprint
+      ? await database.query<QualityAuditRow>(
+        "SELECT * FROM quality_audits WHERE target_fingerprint = $1 ORDER BY created_at DESC", [query.targetFingerprint])
+      : await database.query<QualityAuditRow>("SELECT * FROM quality_audits ORDER BY created_at DESC");
+    return { audits: result.rows };
+  });
+
+  app.get("/v1/quality/audits/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const [audit, comparisons] = await Promise.all([
+      database.query<QualityAuditRow>("SELECT * FROM quality_audits WHERE id = $1", [id]),
+      database.query("SELECT * FROM quality_comparisons WHERE before_audit_id = $1 OR after_audit_id = $1 ORDER BY created_at DESC", [id])
+    ]);
+    if (!audit.rowCount) return reply.code(404).send({ error: "quality_audit_not_found" });
+    return { audit: audit.rows[0], comparisons: comparisons.rows };
+  });
+
+  app.post("/v1/quality/audits", async (request, reply) => {
+    const body = createQualityAuditSchema.parse(request.body);
+    const analyzed = analyzeQualityEvidence({
+      targetUrl: body.targetUrl,
+      profile: body.profile as QualityProfile,
+      metrics: body.metrics as MetricInput[],
+      requests: body.requests as NetworkRequestInput[],
+      accessibilityIssues: body.accessibilityIssues as AccessibilityIssueInput[],
+      manualAccessibility: body.manualAccessibility as ManualAccessibilityCheck[],
+      viewports: body.viewports as ResponsiveViewportInput[],
+      observedAt: body.observedAt
+    });
+    const id = randomUUID();
+    const result = await database.query<QualityAuditRow>(
+      `INSERT INTO quality_audits (
+         id, target_url, target_fingerprint, status, profile, metrics, network_summary,
+         accessibility_summary, responsive_summary, findings, evidence_summary, observed_at
+       ) VALUES ($1, $2, $3, 'completed', $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+      [id, analyzed.target.displayUrl, analyzed.target.fingerprint,
+        JSON.stringify(analyzed.profile), JSON.stringify(analyzed.metrics), JSON.stringify(analyzed.network),
+        JSON.stringify(analyzed.accessibility), JSON.stringify(analyzed.responsive), JSON.stringify(analyzed.findings),
+        JSON.stringify(analyzed.evidenceSummary), body.observedAt]
+    );
+    return reply.code(201).send({ audit: result.rows[0] });
+  });
+
+  app.post("/v1/quality/comparisons", async (request, reply) => {
+    const body = z.object({ beforeAuditId: z.string().uuid(), afterAuditId: z.string().uuid() })
+      .refine((value) => value.beforeAuditId !== value.afterAuditId, "audits_must_differ")
+      .parse(request.body);
+    const audits = await database.query<QualityAuditRow>(
+      "SELECT * FROM quality_audits WHERE id = ANY($1::uuid[])", [[body.beforeAuditId, body.afterAuditId]]
+    );
+    if (audits.rowCount !== 2) return reply.code(404).send({ error: "quality_audit_not_found" });
+    const byId = new Map(audits.rows.map((audit) => [audit.id, audit]));
+    const before = hydrateQualityAudit(byId.get(body.beforeAuditId)!);
+    const after = hydrateQualityAudit(byId.get(body.afterAuditId)!);
+    let comparison: ReturnType<typeof compareQualityAudits>;
+    try { comparison = compareQualityAudits(before, after); }
+    catch (error) {
+      if (error instanceof Error && error.message === "quality_profiles_incompatible") {
+        return reply.code(409).send({ error: "quality_profiles_incompatible" });
+      }
+      throw error;
+    }
+    const id = randomUUID();
+    const result = await database.query(
+      `INSERT INTO quality_comparisons (id, before_audit_id, after_audit_id, status, result)
+       VALUES ($1, $2, $3, 'comparable', $4)
+       ON CONFLICT (before_audit_id, after_audit_id)
+       DO UPDATE SET status = EXCLUDED.status, result = EXCLUDED.result
+       RETURNING *`,
+      [id, body.beforeAuditId, body.afterAuditId, JSON.stringify(comparison)]
+    );
+    return reply.code(201).send({ comparison: result.rows[0] });
+  });
+
+  app.delete("/v1/quality/audits/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query("DELETE FROM quality_audits WHERE id = $1 RETURNING id", [id]);
+    if (!result.rowCount) return reply.code(404).send({ error: "quality_audit_not_found" });
     return reply.code(204).send();
   });
 

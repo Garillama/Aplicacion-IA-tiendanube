@@ -173,6 +173,28 @@ blocks, settings, preset, template JSON y archivos candidatos. Siempre nace como
 Antes de implementar un diseño real se debe contrastar el tema actual, descargar
 y verificar cada asset, renderizar el storefront y compararlo con la captura.
 
+## Rendimiento y calidad
+
+El motor local recibe evidencia normalizada de campo, laboratorio, red,
+accesibilidad y viewports. Separa INP de campo de TBT de laboratorio, evalua Core
+Web Vitals, resume cascadas, iniciadores, bytes, terceros y tipos de recurso, y
+detecta solicitudes repetidas mediante huellas privadas. Los hallazgos de
+recursos bloqueantes, LCP lazy o imagenes sobredimensionadas solo se generan
+cuando la entrada contiene mediciones observadas que los sustentan.
+
+Las URLs persistidas conservan origen, ruta y nombres de parametros, nunca sus
+valores. Tampoco se aceptan HAR crudos, headers, cookies, cuerpos ni fragmentos
+HTML. Accesibilidad combina reglas automatizadas reducidas con controles
+manuales de teclado, foco, zoom, reflow, target y reduced motion; su resultado no
+es una certificacion WCAG. Responsive se basa en viewports renderizados y admite
+excepciones justificadas para contenido bidimensional.
+
+Las comparaciones antes/despues exigen la misma URL privada, dispositivo,
+viewport, red, cache, fuente y numero de runs. Sus deltas son evidencia medida
+bajo un perfil equivalente, no prueba de causalidad. Este hito ingiere y analiza
+evidencia: la captura real con navegador y una tienda requiere configurar y
+autorizar ese entorno por separado.
+
 ## Servicios
 
 - `api`: configuracion, conexiones, catalogo, tareas y exportacion segura.
@@ -190,8 +212,9 @@ solo se ejecutan al conectar una cuenta local.
 
 La base implementa infraestructura local, secretos cifrados, proyectos/worktrees
 Git, orquestacion DAG, Tiendanube, auditoria SEO, Search Console readonly, el
-puerto MCP oficial de Ubersuggest y contexto Figma para propuestas Ipanema. Las
-operaciones reales solo ocurren cuando el usuario conecta sus cuentas; el QA no
-usa credenciales ni modifica servicios externos. Rendimiento, reportes finales,
-interfaz de escritorio y la ejecucion real de OpenAI siguen pendientes.
+puerto MCP oficial de Ubersuggest, contexto Figma para propuestas Ipanema y el
+motor de rendimiento y calidad. Las operaciones reales solo ocurren cuando el
+usuario conecta sus cuentas; el QA no usa credenciales ni modifica servicios
+externos. Reportes finales, interfaz de escritorio y la ejecucion real de OpenAI
+siguen pendientes.
 
