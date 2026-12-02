@@ -10,17 +10,18 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `010-empaquetado-recuperacion` pendiente de especificacion.
-- Estado: hito 009 completado; sigue empaquetado y recuperacion por dispositivo.
+- Hito activo: `010-empaquetado-recuperacion`.
+- Estado: especificacion 010 activa; implementacion pendiente.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 63 pruebas, build, migraciones 0001–0009 desde
   base vacia y smoke Docker aprobados. Reportes de siete fuentes producen JSON,
   Markdown y HTML estatico con procedencia, hashes, proyecciones reducidas y
   almacenamiento confinado. QA no uso Internet, navegador, cuentas, diseños,
   temas ni tiendas reales.
-- Tarea activa: ninguna; hito 009 cerrado.
-- Siguiente accion exacta: especificar el hito 010 para inicializacion,
-  respaldo local cifrado opcional y reconexion completa por dispositivo.
+- Tarea activa: implementar paquete portable, importacion idempotente, doctor y
+  copia cifrada opcional.
+- Siguiente accion exacta: probar contrato portable y cifrado antes de conectar
+  persistencia o scripts de recuperacion.
 - Bloqueos: ninguno.
 - Ultimo commit funcional remoto: `c030961`.
 
