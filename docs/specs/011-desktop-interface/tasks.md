@@ -8,26 +8,43 @@
 
 ## Base de escritorio
 
-- [ ] Crear paquete React + TypeScript + Vite.
-- [ ] Crear shell Tauri y capacidades minimas.
-- [ ] Implementar puente Rust sin exponer secretos.
+- [x] Crear paquete React + TypeScript + Vite.
+- [x] Crear shell Tauri y capacidades minimas.
+- [x] Implementar puente Rust sin exponer secretos.
 
 ## Interfaz
 
-- [ ] Implementar navegacion responsive y estados globales.
-- [ ] Implementar resumen, proyectos y conexiones.
-- [ ] Implementar workspace, agentes, permisos y eventos.
-- [ ] Implementar reportes, aprobaciones y recuperacion.
+- [x] Implementar navegacion responsive y estados globales.
+- [x] Implementar resumen, proyectos y conexiones.
+- [x] Implementar workspace, agentes, permisos y eventos.
+- [x] Implementar reportes, aprobaciones y recuperacion.
 
 ## Verificacion
 
-- [ ] Probar adaptador, componentes y accesibilidad basica.
-- [ ] Aprobar check, pruebas y build del monorepo.
-- [ ] Ejecutar QA Rust disponible y documentar limites nativos.
-- [ ] Verificar ausencia de secretos, almacenamiento web y acceso remoto.
+- [x] Probar adaptador, componentes y accesibilidad basica.
+- [x] Aprobar check, pruebas y build del monorepo.
+- [!] Ejecutar QA Rust: bloqueado hasta instalar Rust/Cargo; WebKitGTK 4.1 si
+  esta disponible y `tauri info` valida la configuracion restante.
+- [x] Verificar ausencia de secretos, almacenamiento web y acceso remoto.
 
 ## Cierre
 
-- [ ] Actualizar README y `docs/STATUS.md`.
-- [ ] Registrar evidencia, riesgos y pendientes.
+- [x] Actualizar README y `docs/STATUS.md`.
+- [x] Registrar evidencia, riesgos y pendientes.
 - [ ] Commit y push a `origin/main`.
+
+## Evidencia
+
+- `pnpm check`: backend y desktop aprobados.
+- `pnpm test`: 70 pruebas backend y 5 pruebas desktop aprobadas.
+- `pnpm build`: backend y Vite aprobados; JS 75.68 kB gzip y CSS 4.10 kB gzip.
+- `pnpm smoke`: aprobado con 23 grupos de comprobacion local/Docker.
+- Nueve endpoints de lectura usados por la interfaz respondieron HTTP 200.
+- QA visual Firefox headless a 1360×850 y 360×800: estado offline legible,
+  drawer movil y sin desbordamiento horizontal observado.
+- `tauri info`: WebKitGTK 4.1 y rsvg2 disponibles; Rust, Cargo y rustup ausentes.
+- Revision fuente: sin almacenamiento web, plugins shell/fs ni hosts de API
+  externos; el token solo se lee en Rust y se envia a loopback.
+- `python3 tools/ia.py qa --suite quick`: integracion/coordinador aprobados, pero
+  el repositorio externo IA-Ipanema fallo por 26 enlaces historicos ya rotos;
+  no afecta ni fue causado por este diff.

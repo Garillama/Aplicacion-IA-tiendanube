@@ -4,16 +4,18 @@
   "private": true,
   "packageManager": "pnpm@9.15.0",
   "scripts": {
-    "build": "pnpm --filter @app/backend build",
-    "check": "pnpm --filter @app/backend check",
-    "test": "pnpm --filter @app/backend test",
+    "build": "pnpm --filter @app/backend build && pnpm --filter @app/desktop build",
+    "check": "pnpm --filter @app/backend check && pnpm --filter @app/desktop check",
+    "test": "pnpm --filter @app/backend test && pnpm --filter @app/desktop test",
     "smoke": "node scripts/smoke.mjs",
     "local:init": "node scripts/init-local-env.mjs",
     "local:doctor": "node scripts/local-doctor.mjs",
     "local:portable": "node scripts/portable-config.mjs",
     "dev:up": "docker compose --env-file .env.local up --build",
     "dev:down": "docker compose --env-file .env.local down",
-    "dev:logs": "docker compose --env-file .env.local logs -f api worker"
+    "dev:logs": "docker compose --env-file .env.local logs -f api worker",
+    "desktop:dev": "pnpm --filter @app/desktop dev",
+    "desktop:preview": "pnpm --filter @app/desktop preview"
   }
 }
 

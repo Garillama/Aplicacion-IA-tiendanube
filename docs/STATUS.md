@@ -11,18 +11,18 @@ dispositivo debe volver a conectar sus cuentas.
 ## Punto actual
 
 - Hito activo: `011-interfaz-escritorio` en implementacion.
-- Estado: especificacion y arquitectura aprobadas; sigue la base Tauri/React.
+- Estado: interfaz React y shell Tauri implementados; falta verificar/compilar
+  el binario nativo porque Rust/Cargo no estan instalados en este equipo.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: doctor, check, 70 pruebas, build, migraciones
-  0001–0010 desde base vacia y smoke Docker aprobados. La recuperacion portable
-  excluye secretos/rutas, importa recursos apagados, exige reseleccionar Git y
-  admite backup scrypt + AES-256-GCM. QA no uso cuentas, tiendas ni publicacion;
-  PowerShell requiere prueba posterior en Windows real.
-- Tarea activa: crear paquete React/Vite, shell Tauri y puente loopback.
-- Siguiente accion exacta: fijar dependencias e implementar `apps/desktop` sin
-  exponer el token de sesion al frontend.
-- Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `17f45e0`.
+- Ultimo punto verificado: check, 70 pruebas backend + 5 desktop, build web,
+  smoke Docker, nueve contratos HTTP 200 y QA visual Firefox en 1360×850 y
+  360×800. El frontend no almacena secretos; el puente Rust limita metodo,
+  ruta, tamano y destino loopback. QA no uso cuentas, tiendas ni publicacion.
+- Tarea activa: QA del binario Tauri.
+- Siguiente accion exacta: instalar Rust estable con autorizacion del propietario,
+  ejecutar `cargo fmt`, `cargo test`, `cargo check` y abrir la ventana Tauri.
+- Bloqueos: Rust, Cargo y rustup no estan instalados; WebKitGTK 4.1 si esta.
+- Ultimo commit funcional remoto: `9501b07`.
 
 ## Hoja de ruta
 
@@ -123,11 +123,11 @@ dispositivo debe volver a conectar sus cuentas.
 
 ### 011 — Interfaz de escritorio
 
-- [ ] Shell Tauri + React + TypeScript.
-- [ ] Selector de proyectos y tiendas.
-- [ ] Workspace de tareas/chat.
-- [ ] Panel de agentes, eventos, permisos y conexiones.
-- [ ] Diff, aprobacion y reportes.
+- [~] Shell Tauri + React + TypeScript; fuente y build web listos, binario pendiente de Rust.
+- [x] Selector de proyectos y tiendas.
+- [x] Workspace de tareas/chat.
+- [x] Panel de agentes, eventos, permisos y conexiones.
+- [x] Diff, aprobacion y reportes.
 
 ## Decisiones vigentes
 

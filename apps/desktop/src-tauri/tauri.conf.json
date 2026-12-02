@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Ipanema IA",
+  "version": "0.1.0",
+  "identifier": "app.ipanema.ia.local",
+  "build": {
+    "beforeDevCommand": "pnpm dev:web",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Ipanema IA",
+        "width": 1360,
+        "height": 850,
+        "minWidth": 320,
+        "minHeight": 600,
+        "center": true,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' ipc: http://ipc.localhost; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'",
+      "devCsp": "default-src 'self' http://localhost:1420 ipc: http://ipc.localhost; connect-src ipc: http://ipc.localhost ws://localhost:1421; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' http://localhost:1420"
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}

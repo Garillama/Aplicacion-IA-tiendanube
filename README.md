@@ -18,6 +18,8 @@ API en Internet y no sincroniza credenciales entre dispositivos.
 - Docker con Docker Compose.
 - Node.js 24 o posterior.
 - pnpm 9.
+- Para la ventana nativa: Rust estable y los requisitos de Tauri 2 para el
+  sistema operativo. En Linux se necesita WebKitGTK 4.1.
 
 ## Inicio local
 
@@ -42,6 +44,30 @@ Para detener el entorno:
 ```bash
 pnpm dev:down
 ```
+
+## Interfaz de escritorio
+
+La interfaz vive en `apps/desktop` y usa React, TypeScript, Vite y Tauri 2. Con
+el backend Docker activo, inicia la ventana local con:
+
+```bash
+pnpm desktop:dev
+```
+
+Tauri lee `.env.local` desde Rust y agrega la sesion al reenviar solicitudes a
+`127.0.0.1`. El frontend nunca recibe el token, no usa `localStorage` ni
+`sessionStorage` y no tiene permisos de shell o filesystem. Si el archivo esta
+en otra ubicacion, se puede indicar solo al proceso nativo mediante
+`IA_TIENDANUBE_ENV_FILE=/ruta/privada/.env.local`.
+
+La aplicacion incluye Resumen, Trabajo, Proyectos, Conexiones, Agentes,
+Reportes y Recuperacion. Crear una tarea usa 10 minutos por defecto. Aprobar un
+workspace vuelve a comprobar el hash del diff y no hace commit ni push; esas
+operaciones siguen separadas.
+
+`pnpm desktop:preview` sirve solamente los recursos web. Como el navegador no
+tiene el puente Tauri, mostrara el estado seguro de backend no disponible y no
+se le debe proporcionar el token para evitar esa proteccion.
 
 Diagnostico local sin imprimir secretos:
 
@@ -258,7 +284,8 @@ La base implementa infraestructura local, secretos cifrados, proyectos/worktrees
 Git, orquestacion DAG, Tiendanube, auditoria SEO, Search Console readonly, el
 puerto MCP oficial de Ubersuggest, contexto Figma para propuestas Ipanema, el
 motor de rendimiento y calidad, reportes verificables y recuperacion portable
-sin secretos. Las operaciones reales solo ocurren cuando el usuario conecta sus
-cuentas; el QA no usa credenciales ni modifica servicios externos. La interfaz
-de escritorio y la ejecucion real de OpenAI siguen pendientes.
+sin secretos, ademas de la interfaz React y su shell Tauri local. Las operaciones
+reales solo ocurren cuando el usuario conecta sus cuentas; el QA no usa
+credenciales ni modifica servicios externos. La compilacion del binario nativo
+requiere instalar Rust en el equipo; la ejecucion real de OpenAI sigue pendiente.
 

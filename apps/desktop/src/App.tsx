@@ -1,0 +1,257 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { loadDashboard, type ApiClient } from "./lib/api";
+import type { DashboardData } from "./lib/types";
+
+type ViewId = "overview" | "work" | "projects" | "connections" | "agents" | "reports" | "recovery";
+type LoadState = "loading" | "ready" | "offline";
+
+const navItems: { id: ViewId; label: string; icon: IconName }[] = [
+  { id: "overview", label: "Resumen", icon: "grid" },
+  { id: "work", label: "Trabajo", icon: "spark" },
+  { id: "projects", label: "Proyectos", icon: "folder" },
+  { id: "connections", label: "Conexiones", icon: "link" },
+  { id: "agents", label: "Agentes", icon: "agents" },
+  { id: "reports", label: "Reportes", icon: "report" },
+  { id: "recovery", label: "Recuperacion", icon: "restore" }
+];
+
+const initialData: DashboardData = {
+  privacy: null, projects: [], connections: [], catalog: { agents: [], tools: [], connectors: [] },
+  profiles: [], runs: [], workspaces: [], reports: [], imports: [], projectSelections: []
+};
+
+type IconName = "grid" | "spark" | "folder" | "link" | "agents" | "report" | "restore" | "menu" | "refresh" | "shield";
+
+function Icon({ name }: { name: IconName }) {
+  const paths: Record<IconName, ReactNode> = {
+    grid: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
+    spark: <path d="m12 3 1.6 5.4L19 10l-5.4 1.6L12 17l-1.6-5.4L5 10l5.4-1.6L12 3Zm6 12 .7 2.3L21 18l-2.3.7L18 21l-.7-2.3L15 18l2.3-.7L18 15Z"/>,
+    folder: <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11Z"/>,
+    link: <><path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.1-.1l-2 2A5 5 0 0 0 12 20l1.1-1.1"/></>,
+    agents: <><circle cx="9" cy="8" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M14 19a4 4 0 0 1 7 0"/></>,
+    report: <><path d="M5 3h10l4 4v14H5V3Z"/><path d="M15 3v5h4M8 12h8M8 16h8"/></>,
+    restore: <><path d="M4 8v-4m0 0h4M4 4l3 3a8 8 0 1 1-2 8"/><path d="M12 8v5l3 2"/></>,
+    menu: <path d="M4 7h16M4 12h16M4 17h16"/>,
+    refresh: <><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 8A7 7 0 0 1 18 6l2 6M18 16a7 7 0 0 1-12 2l-2-6"/></>,
+    shield: <path d="M12 3 20 6v5c0 5-3.4 8.2-8 10-4.6-1.8-8-5-8-10V6l8-3Zm-3 9 2 2 4-5"/>
+  };
+  return <svg className="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
+}
+
+function StatusPill({ status }: { status: string }) {
+  const normalized = status.toLowerCase().replaceAll("_", " ");
+  const tone = /completed|connected|active|approved|pushed|ok/.test(normalized)
+    ? "success" : /failed|rejected|error|disconnected/.test(normalized) ? "danger" : "pending";
+  return <span className={`status status--${tone}`}>{normalized}</span>;
+}
+
+function Empty({ children }: { children: ReactNode }) {
+  return <div className="empty"><span className="empty__mark">◇</span><p>{children}</p></div>;
+}
+
+function formatDate(value?: string | null) {
+  if (!value) return "Sin fecha";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Sin fecha" : new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+export function App({ api }: { api: ApiClient }) {
+  const [view, setView] = useState<ViewId>("overview");
+  const [data, setData] = useState<DashboardData>(initialData);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [errors, setErrors] = useState<string[]>([]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [projectId, setProjectId] = useState("");
+  const [notice, setNotice] = useState("");
+  const mainRef = useRef<HTMLElement>(null);
+
+  const refresh = useCallback(async () => {
+    setLoadState("loading");
+    setNotice("");
+    try {
+      const result = await loadDashboard(api);
+      setData(result.data);
+      setErrors(result.errors);
+      setLoadState(result.offline ? "offline" : "ready");
+      setProjectId((current) => current || result.data.projects[0]?.id || "");
+    } catch (error) {
+      setErrors([error instanceof Error ? error.message : "backend_unavailable"]);
+      setLoadState("offline");
+    }
+  }, [api]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const navigate = (next: ViewId) => {
+    setView(next);
+    setMenuOpen(false);
+    requestAnimationFrame(() => mainRef.current?.focus());
+  };
+
+  const selectedProject = data.projects.find((project) => project.id === projectId);
+  const activeRuns = data.runs.filter((run) => ["queued", "running", "waiting_approval"].includes(run.status));
+  const pendingApprovals = data.workspaces.filter((workspace) => workspace.status === "review").length
+    + data.runs.filter((run) => run.status === "waiting_approval").length;
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#main">Saltar al contenido</a>
+      <aside className={`sidebar ${menuOpen ? "sidebar--open" : ""}`} aria-label="Navegacion principal">
+        <div className="brand"><span className="brand__glyph" aria-hidden="true">I</span><div><strong>Ipanema IA</strong><span>Estudio local</span></div></div>
+        <nav className="nav-list">
+          {navItems.map((item) => (
+            <button key={item.id} className={view === item.id ? "nav-item nav-item--active" : "nav-item"} aria-current={view === item.id ? "page" : undefined} onClick={() => navigate(item.id)}>
+              <Icon name={item.icon} /><span>{item.label}</span>
+              {item.id === "work" && activeRuns.length > 0 && <span className="nav-count" aria-label={`${activeRuns.length} ejecuciones activas`}>{activeRuns.length}</span>}
+            </button>
+          ))}
+        </nav>
+        <div className="privacy-card"><Icon name="shield" /><div><strong>Solo en este equipo</strong><span>Sin API publica ni secretos sincronizados</span></div></div>
+      </aside>
+
+      {menuOpen && <button className="backdrop" aria-label="Cerrar menu" onClick={() => setMenuOpen(false)} />}
+
+      <div className="app-main">
+        <header className="topbar">
+          <button className="icon-button menu-button" aria-label="Abrir menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><Icon name="menu" /></button>
+          <div className="context-select">
+            <label htmlFor="project-context">Contexto del proyecto</label>
+            <select id="project-context" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+              <option value="">Sin proyecto seleccionado</option>
+              {data.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+            </select>
+          </div>
+          <div className="topbar__actions">
+            <span className={`connection-dot connection-dot--${loadState}`} aria-hidden="true" />
+            <span className="connection-label">{loadState === "ready" ? "Backend local" : loadState === "loading" ? "Actualizando" : "Sin conexion"}</span>
+            <button className="icon-button" aria-label="Actualizar datos" onClick={() => void refresh()} disabled={loadState === "loading"}><Icon name="refresh" /></button>
+          </div>
+        </header>
+
+        <main id="main" ref={mainRef} tabIndex={-1}>
+          <div className="live-region" aria-live="polite" aria-atomic="true">{notice || (loadState === "loading" ? "Actualizando datos" : "")}</div>
+          {loadState === "offline" ? <Offline onRetry={() => void refresh()} /> : (
+            <>
+              {errors.length > 0 && <div className="notice notice--warning" role="status">Algunos modulos no respondieron. Los datos disponibles siguen visibles.</div>}
+              {view === "overview" && <Overview data={data} activeRuns={activeRuns.length} pendingApprovals={pendingApprovals} selectedProject={selectedProject?.name} onNavigate={navigate} />}
+              {view === "work" && <WorkView api={api} data={data} projectId={projectId} onCreated={(message) => { setNotice(message); void refresh(); }} />}
+              {view === "projects" && <ProjectsView data={data} projectId={projectId} onSelect={setProjectId} />}
+              {view === "connections" && <ConnectionsView data={data} />}
+              {view === "agents" && <AgentsView data={data} />}
+              {view === "reports" && <ReportsView data={data} />}
+              {view === "recovery" && <RecoveryView data={data} />}
+            </>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function PageHeading({ eyebrow, title, description }: { eyebrow: string; title: string; description: string }) {
+  return <header className="page-heading"><span>{eyebrow}</span><h1>{title}</h1><p>{description}</p></header>;
+}
+
+function Offline({ onRetry }: { onRetry: () => void }) {
+  return <section className="offline" aria-labelledby="offline-title"><span className="offline__glyph">⌁</span><h1 id="offline-title">El backend local no esta disponible</h1><p>Inicia los servicios con <code>pnpm dev:up</code> desde la carpeta de la aplicacion. La interfaz no intentara conectarse a otro equipo.</p><button className="button button--primary" onClick={onRetry}>Volver a intentar</button></section>;
+}
+
+function Overview({ data, activeRuns, pendingApprovals, selectedProject, onNavigate }: { data: DashboardData; activeRuns: number; pendingApprovals: number; selectedProject?: string; onNavigate: (view: ViewId) => void }) {
+  const connected = data.connections.filter((item) => item.status === "connected").length;
+  return <>
+    <PageHeading eyebrow="Centro de control" title="Todo listo para trabajar" description={selectedProject ? `Contexto activo: ${selectedProject}` : "Selecciona un proyecto para dar contexto a tus agentes."} />
+    <section className="metric-grid" aria-label="Estado general">
+      <Metric label="Proyectos" value={data.projects.length} detail="registrados en este equipo" />
+      <Metric label="Conexiones" value={`${connected}/${data.connections.length}`} detail="listas para consultar" />
+      <Metric label="Ejecuciones" value={activeRuns} detail="activas ahora" />
+      <Metric label="Aprobaciones" value={pendingApprovals} detail="requieren revision humana" accent={pendingApprovals > 0} />
+    </section>
+    <div className="dashboard-grid">
+      <section className="panel panel--hero"><div><span className="panel__eyebrow">Nuevo trabajo</span><h2>¿Que quieres mejorar hoy?</h2><p>Describe el objetivo y el agente conservara el contexto del proyecto, la tienda y sus permisos.</p><button className="button button--primary" onClick={() => onNavigate("work")}><Icon name="spark" />Crear una tarea</button></div><div className="orb" aria-hidden="true"><span /></div></section>
+      <section className="panel"><div className="panel__header"><div><span className="panel__eyebrow">Actividad</span><h2>Ejecuciones recientes</h2></div><button className="text-button" onClick={() => onNavigate("work")}>Ver todas</button></div>
+        {data.runs.length ? <ul className="activity-list">{data.runs.slice(0, 4).map((run) => <li key={run.id}><span className="activity-icon"><Icon name="spark" /></span><div><strong>{run.objective}</strong><span>{formatDate(run.created_at)}</span></div><StatusPill status={run.status} /></li>)}</ul> : <Empty>Aun no hay ejecuciones de agentes.</Empty>}
+      </section>
+      <section className="panel"><div className="panel__header"><div><span className="panel__eyebrow">Ecosistema</span><h2>Servicios conectados</h2></div><button className="text-button" onClick={() => onNavigate("connections")}>Administrar</button></div>
+        {data.connections.length ? <div className="service-grid">{data.connections.slice(0, 4).map((item) => <div className="service" key={item.id}><span className="service__logo">{item.label.slice(0, 1).toUpperCase()}</span><div><strong>{item.label}</strong><span>{item.provider}</span></div><StatusPill status={item.status} /></div>)}</div> : <Empty>Conecta Tiendanube, Search Console, Figma o tu proveedor de IA.</Empty>}
+      </section>
+    </div>
+  </>;
+}
+
+function Metric({ label, value, detail, accent = false }: { label: string; value: string | number; detail: string; accent?: boolean }) {
+  return <article className={accent ? "metric metric--accent" : "metric"}><span>{label}</span><strong>{value}</strong><small>{detail}</small></article>;
+}
+
+function WorkView({ api, data, projectId, onCreated }: { api: ApiClient; data: DashboardData; projectId: string; onCreated: (message: string) => void }) {
+  const [objective, setObjective] = useState("");
+  const [agentId, setAgentId] = useState("orchestrator");
+  const [mode, setMode] = useState("proposal");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [decision, setDecision] = useState<{ id: string; action: "approve" | "reject"; hash: string | null } | null>(null);
+  const projectName = data.projects.find((project) => project.id === projectId)?.name;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!objective.trim() || !projectId) return;
+    setSubmitting(true); setError("");
+    try {
+      await api.request("POST", "/v1/tasks", { agentId, timeoutMs: 600_000, input: { objective: objective.trim(), projectId, mode } });
+      setObjective("");
+      onCreated("Tarea enviada con limite de 10 minutos.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "No se pudo crear la tarea");
+    } finally { setSubmitting(false); }
+  };
+
+  const applyDecision = async () => {
+    if (!decision) return;
+    setSubmitting(true); setError("");
+    try {
+      const body = decision.action === "approve" ? { reviewHash: decision.hash } : undefined;
+      await api.request("POST", `/v1/workspaces/${decision.id}/${decision.action}`, body ?? {});
+      setDecision(null);
+      onCreated(decision.action === "approve" ? "Diff aprobado con su hash actual." : "Workspace rechazado; no se autorizo el cambio.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "No se pudo registrar la decision");
+    } finally { setSubmitting(false); }
+  };
+
+  return <>
+    <PageHeading eyebrow="Workspace" title="Trabajo con agentes" description="Cada tarea conserva su alcance, permisos y evidencia revisable." />
+    <div className="work-grid">
+      <form className="composer panel" onSubmit={(event) => void submit(event)}>
+        <div className="composer__context"><span className="service__logo"><Icon name="spark" /></span><div><strong>{projectName || "Falta seleccionar proyecto"}</strong><span>{projectName ? "Contexto local activo" : "Usa el selector superior antes de continuar"}</span></div></div>
+        <label htmlFor="objective">Objetivo</label>
+        <textarea id="objective" value={objective} onChange={(event) => setObjective(event.target.value)} placeholder="Ej. revisa las paginas sin indexar y prepara un reporte con las que vale la pena corregir…" rows={6} maxLength={10_000} />
+        <div className="form-row"><label>Agente<select value={agentId} onChange={(event) => setAgentId(event.target.value)}>{data.catalog.agents.map((agent) => <option value={agent.id} key={agent.id}>{agent.name}</option>)}</select></label><label>Modo<select value={mode} onChange={(event) => setMode(event.target.value)}><option value="proposal">Solo propuesta</option><option value="local-execution">Ejecucion local</option></select></label></div>
+        <div className="composer__footer"><span>Timeout: 10 minutos · Escrituras requieren aprobacion</span><button className="button button--primary" disabled={submitting || !objective.trim() || !projectId}>{submitting ? "Enviando…" : "Enviar tarea"}</button></div>
+        {error && <p className="form-error" role="alert">{error}</p>}
+      </form>
+      <section className="panel"><div className="panel__header"><div><span className="panel__eyebrow">Cola y eventos</span><h2>Ejecuciones</h2></div></div>{data.runs.length ? <ul className="run-list">{data.runs.map((run) => <li key={run.id}><div><strong>{run.objective}</strong><span>{formatDate(run.created_at)} · {run.used_input_tokens + run.used_output_tokens} tokens</span></div><StatusPill status={run.status} /></li>)}</ul> : <Empty>No hay ejecuciones orquestadas.</Empty>}</section>
+      <section className="panel approvals"><div className="panel__header"><div><span className="panel__eyebrow">Revision humana</span><h2>Diff y aprobaciones</h2></div></div>{data.workspaces.length ? <ul className="run-list">{data.workspaces.map((workspace) => <li key={workspace.id}><div><strong>{workspace.branchName}</strong><span>{workspace.reviewHash ? `Diff ${workspace.reviewHash.slice(0, 10)}` : "Diff aun no preparado"}</span></div>{workspace.status === "review" && workspace.reviewHash ? <span className="decision-actions"><button className="text-button" onClick={() => setDecision({ id: workspace.id, action: "reject", hash: workspace.reviewHash })}>Rechazar</button><button className="button button--small" onClick={() => setDecision({ id: workspace.id, action: "approve", hash: workspace.reviewHash })}>Revisar aprobacion</button></span> : <StatusPill status={workspace.status} />}</li>)}</ul> : <Empty>No hay workspaces con cambios para revisar.</Empty>}{decision && <div className="decision-confirm" role="alertdialog" aria-labelledby="decision-title" aria-describedby="decision-description"><strong id="decision-title">Confirmar {decision.action === "approve" ? "aprobacion" : "rechazo"}</strong><p id="decision-description">{decision.action === "approve" ? "Se verificara otra vez el hash del diff antes de aprobarlo. Esto no hace commit ni push." : "El workspace quedara rechazado y no podra avanzar a commit."}</p><div><button className="text-button" onClick={() => setDecision(null)}>Cancelar</button><button className="button button--small" onClick={() => void applyDecision()} disabled={submitting}>Confirmar</button></div></div>}{error && <p className="form-error" role="alert">{error}</p>}</section>
+    </div>
+  </>;
+}
+
+function ProjectsView({ data, projectId, onSelect }: { data: DashboardData; projectId: string; onSelect: (id: string) => void }) {
+  return <><PageHeading eyebrow="Contexto local" title="Proyectos y tiendas" description="Las rutas pertenecen a este dispositivo y nunca se exportan." /><section className="card-grid">{data.projects.map((project) => <article className={project.id === projectId ? "entity-card entity-card--selected" : "entity-card"} key={project.id}><div className="entity-card__icon"><Icon name="folder" /></div><div><h2>{project.name}</h2><p className="mono">{project.localPath}</p><p>{project.remoteOrigin || "Sin remoto configurado"}</p></div><div className="entity-card__footer"><StatusPill status={project.pushPolicy === "always" ? "push automatico" : "push manual"} /><button className="text-button" onClick={() => onSelect(project.id)}>{project.id === projectId ? "Contexto activo" : "Usar contexto"}</button></div></article>)}{!data.projects.length && <Empty>No hay proyectos registrados. Agrégalos mediante la API local antes de iniciar tareas.</Empty>}</section></>;
+}
+
+function ConnectionsView({ data }: { data: DashboardData }) {
+  const definitions = useMemo(() => new Map(data.catalog.connectors.map((item) => [item.id, item])), [data.catalog.connectors]);
+  return <><PageHeading eyebrow="Credenciales por dispositivo" title="Conexiones" description="Cada cuenta se vuelve a conectar en un equipo nuevo; los secretos no se exportan." /><section className="card-grid">{data.connections.map((connection) => { const definition = definitions.get(connection.provider); return <article className="entity-card" key={connection.id}><div className="entity-card__icon entity-card__icon--round">{connection.label.slice(0, 1).toUpperCase()}</div><div><h2>{connection.label}</h2><p>{definition?.name || connection.provider}</p><p>{connection.has_secrets ? "Credencial cifrada localmente" : "OAuth o reconexion pendiente"}</p></div><div className="entity-card__footer"><StatusPill status={connection.status} /><span>{definition?.auth || "local"}</span></div></article>; })}{!data.connections.length && <Empty>No hay servicios conectados. Los conectores disponibles apareceran aqui sin mostrar secretos.</Empty>}</section></>;
+}
+
+function AgentsView({ data }: { data: DashboardData }) {
+  return <><PageHeading eyebrow="Orquestacion" title="Agentes, herramientas y permisos" description="Las capacidades dan contexto; los permisos del backend siguen controlando cada accion." /><section className="agent-grid">{data.catalog.agents.map((agent) => <article className="agent-card" key={agent.id}><div className="agent-card__head"><span><Icon name="agents" /></span><div><h2>{agent.name}</h2><p>{agent.id}</p></div></div><h3>Capacidades</h3><div className="tag-list">{agent.capabilities.map((capability) => <span key={capability}>{capability}</span>)}</div><h3>Herramientas</h3><ul>{agent.tools.map((tool) => { const permission = data.catalog.tools.find((item) => item.id === tool); return <li key={tool}><code>{tool}</code><small>{permission ? `${permission.risk} · ${permission.approval}` : "contexto"}</small></li>; })}</ul></article>)}</section><section className="panel profiles"><div className="panel__header"><div><span className="panel__eyebrow">Modelos locales</span><h2>Perfiles de proveedor</h2></div></div>{data.profiles.length ? <ul className="run-list">{data.profiles.map((profile) => <li key={profile.id}><div><strong>{profile.label}</strong><span>{profile.provider} · {profile.model}</span></div><StatusPill status={profile.enabled ? "activo" : "deshabilitado"} /></li>)}</ul> : <Empty>No hay perfiles de IA configurados.</Empty>}</section></>;
+}
+
+function ReportsView({ data }: { data: DashboardData }) {
+  return <><PageHeading eyebrow="Evidencia" title="Reportes y artefactos" description="Resultados trazables en JSON, Markdown y HTML, ligados a la fuente que los genero." /><section className="report-list">{data.reports.map((report) => <article className="report-row" key={report.id}><span className="report-row__icon"><Icon name="report" /></span><div><h2>{report.title}</h2><p>{report.summary}</p><span>{report.source_kind} · {formatDate(report.created_at)}</span></div><div><StatusPill status={report.status} /><span className="format-list">JSON · MD · HTML</span></div></article>)}{!data.reports.length && <Empty>Aun no hay reportes. Se crean desde una tarea, auditoria o comparacion real.</Empty>}</section></>;
+}
+
+function RecoveryView({ data }: { data: DashboardData }) {
+  const pending = data.projectSelections.filter((item) => item.status === "pending");
+  return <><PageHeading eyebrow="Portabilidad segura" title="Recuperacion" description="La configuracion portable excluye secretos y exige reconectar cuentas y rutas en este equipo." /><section className="metric-grid metric-grid--three"><Metric label="Importaciones" value={data.imports.length} detail="paquetes registrados" /><Metric label="Proyectos pendientes" value={pending.length} detail="rutas por seleccionar" accent={pending.length > 0} /><Metric label="Credenciales importadas" value="0" detail="por politica de privacidad" /></section><div className="two-column"><section className="panel"><div className="panel__header"><div><span className="panel__eyebrow">Historial</span><h2>Paquetes importados</h2></div></div>{data.imports.length ? <ul className="run-list">{data.imports.map((item) => <li key={item.id}><div><strong>Esquema v{item.schema_version}</strong><span>{formatDate(item.created_at)}</span></div><StatusPill status={item.status} /></li>)}</ul> : <Empty>No hay importaciones en este dispositivo.</Empty>}</section><section className="panel"><div className="panel__header"><div><span className="panel__eyebrow">Accion requerida</span><h2>Proyectos por reseleccionar</h2></div></div>{pending.length ? <ul className="run-list">{pending.map((item) => <li key={item.id}><div><strong>{item.name}</strong><span>{item.remote_origin || "Sin remoto de referencia"}</span></div><StatusPill status={item.status} /></li>)}</ul> : <Empty>No hay rutas pendientes por seleccionar.</Empty>}</section></div></>;
+}
