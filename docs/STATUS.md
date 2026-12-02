@@ -10,16 +10,16 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `007-figma-tiendanube` (pendiente de especificacion).
-- Estado: hito 006 implementado y verificado localmente.
+- Hito activo: `007-figma-tiendanube`.
+- Estado: especificacion 007 activa; implementacion pendiente.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 42 pruebas, build, migraciones 0001–0006 desde
   base vacia y smoke Docker aprobados. El motor SEO clasifica evidencia local;
   Search Console usa OAuth PKCE readonly y Ubersuggest su MCP oficial con
   allowlist de lectura. QA no uso Internet, cuentas reales ni datos comerciales.
-- Tarea activa: preparar la especificacion SDD del hito 007.
-- Siguiente accion exacta: definir el contrato de entrada Figma y la propuesta
-  de componentes Tiendanube sin publicar el tema.
+- Tarea activa: implementar conexion y cliente Figma local.
+- Siguiente accion exacta: probar parser de URL, OAuth/token manual y transporte
+  REST falso antes de persistir contexto o propuestas.
 - Bloqueos: ninguno.
 - Ultimo commit funcional remoto: `ae64a8e`.
 
