@@ -63,11 +63,25 @@ import {
   reportSourceKinds
 } from "./report-engine.js";
 import { loadReportSnapshot, ReportSourceError } from "./report-source.js";
+import {
+  PortableConfigError,
+  sanitizePortableRemote,
+  validatePortableBundle
+} from "./portable-config.js";
+import {
+  applyPortableBundle,
+  buildPortableBundle,
+  RecoveryError,
+  rollbackPortableImport
+} from "./recovery-service.js";
 
 const createConnectionSchema = z.object({
   provider: z.string().min(1),
   label: z.string().min(1).max(120),
   config: z.record(z.string(), z.unknown()).default({}),
+  secrets: z.record(z.string(), z.string().min(1)).default({})
+});
+const reconnectConnectionSchema = z.object({
   secrets: z.record(z.string(), z.string().min(1)).default({})
 });
 
@@ -262,6 +276,10 @@ const createReportSchema = z.object({
   summary: z.string().trim().min(1).max(1_000).optional()
 });
 const reportFormatSchema = z.enum(["json", "markdown", "html"]);
+const resolveRecoveryProjectSchema = z.object({
+  path: z.string().min(1).max(4_096),
+  confirmRemoteMismatch: z.boolean().default(false)
+});
 
 const createTaskSchema = z.object({
   agentId: z.string().min(1),
@@ -737,6 +755,40 @@ export function createApp(config: AppConfig, database: Database) {
       }
       throw error;
     }
+  });
+
+  app.post("/v1/connections/:id/reconnect", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = reconnectConnectionSchema.parse(request.body ?? {});
+    const result = await database.query<{
+      id: string; provider: string; status: string; config: Record<string, unknown>;
+    }>("SELECT id, provider, status, config FROM connections WHERE id = $1", [id]);
+    const connection = result.rows[0];
+    if (!connection) return reply.code(404).send({ error: "connection_not_found" });
+    let allowed: string[];
+    if (connection.provider === "tiendanube") {
+      allowed = connection.config.authMode === "oauth" ? ["clientSecret"] : ["accessToken"];
+    } else if (connection.provider === "figma") {
+      allowed = connection.config.authMode === "oauth" ? ["clientSecret"] : ["accessToken"];
+    } else if (connection.provider === "openai") {
+      allowed = ["apiKey"];
+    } else {
+      if (Object.keys(body.secrets).length) return reply.code(400).send({ error: "connection_uses_oauth_reconnect_flow" });
+      return {
+        connectionId: id,
+        status: "disconnected",
+        nextAction: connection.provider === "google-search-console" ? "start_google_oauth"
+          : connection.provider === "ubersuggest" ? "complete_mcp_oauth_session" : "provider_reconnect_required"
+      };
+    }
+    if (Object.keys(body.secrets).length !== allowed.length || allowed.some((key) => !body.secrets[key]) ||
+        Object.keys(body.secrets).some((key) => !allowed.includes(key))) {
+      return reply.code(400).send({ error: "connection_reconnect_secrets_invalid", requiredSecretFields: allowed });
+    }
+    await database.query(
+      `UPDATE connections SET encrypted_secrets = $2, status = 'configured', updated_at = now()
+       WHERE id = $1`, [id, vault.encrypt(body.secrets, `connection:${id}`)]);
+    return { connectionId: id, status: "configured", secretsStoredLocally: true };
   });
 
   app.get("/v1/tiendanube/capabilities", async () => tiendanubeCapabilities);
@@ -2321,26 +2373,107 @@ export function createApp(config: AppConfig, database: Database) {
     return reply.code(204).send();
   });
 
-  app.get("/v1/export", async () => {
-    const connections = await database.query(`
-      SELECT provider, label, config, true AS reconnect_required
-      FROM connections ORDER BY created_at
-    `);
-    const projects = await database.query<ProjectRow>(`
-      SELECT * FROM projects ORDER BY created_at
-    `);
-    return {
-      schemaVersion: 1,
-      exportedAt: new Date().toISOString(),
-      privacy: { secretsIncluded: false, deviceDataIncluded: false },
-      connections: connections.rows,
-      projects: projects.rows.map((project) => ({
-        name: project.name,
-        remoteOrigin: project.remote_origin,
-        pushPolicy: project.push_policy,
-        reselectPath: true
-      }))
-    };
+  app.get("/v1/export", async () => buildPortableBundle(database));
+
+  app.get("/v1/recovery/imports", async () => {
+    const [imports, selections] = await Promise.all([
+      database.query(
+        "SELECT id, bundle_hash, schema_version, status, summary, created_at, rolled_back_at FROM recovery_imports ORDER BY created_at DESC"),
+      database.query(
+        `SELECT id, import_id, name, remote_origin, push_policy, status, project_id, created_at, resolved_at
+         FROM recovery_project_selections ORDER BY created_at`)
+    ]);
+    return { imports: imports.rows, projectSelections: selections.rows };
+  });
+
+  app.get("/v1/recovery/imports/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const [importResult, selections] = await Promise.all([
+      database.query(
+        "SELECT id, bundle_hash, schema_version, status, summary, created_at, rolled_back_at FROM recovery_imports WHERE id = $1", [id]),
+      database.query(
+        `SELECT id, import_id, name, remote_origin, push_policy, status, project_id, created_at, resolved_at
+         FROM recovery_project_selections WHERE import_id = $1 ORDER BY created_at`, [id])
+    ]);
+    if (!importResult.rowCount) return reply.code(404).send({ error: "recovery_import_not_found" });
+    return { import: importResult.rows[0], projectSelections: selections.rows };
+  });
+
+  app.post("/v1/recovery/imports", async (request, reply) => {
+    const bundle = validatePortableBundle(request.body);
+    if (bundle.connections.some((connection) => !connectors.some((connector) => connector.id === connection.provider))) {
+      return reply.code(400).send({ error: "portable_unknown_provider" });
+    }
+    const imported = await applyPortableBundle(database, bundle);
+    return reply.code(imported.idempotent ? 200 : 201).send(imported);
+  });
+
+  app.post("/v1/recovery/projects/:id/select", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = resolveRecoveryProjectSchema.parse(request.body);
+    const selectionResult = await database.query<{
+      id: string; import_id: string; name: string; remote_origin: string | null; push_policy: "always" | "manual";
+      status: "pending" | "resolved"; project_id: string | null;
+    }>(
+      `SELECT s.* FROM recovery_project_selections s
+       JOIN recovery_imports i ON i.id = s.import_id
+       WHERE s.id = $1 AND i.status = 'applied'`, [id]);
+    const selection = selectionResult.rows[0];
+    if (!selection) return reply.code(404).send({ error: "recovery_project_selection_not_found" });
+    if (selection.status === "resolved") return { selection };
+    const resolved = await gitInspector.resolveAndInspect(body.path);
+    const expectedRemote = sanitizePortableRemote(selection.remote_origin);
+    const observedRemote = sanitizePortableRemote(resolved.inspection.remoteOrigin);
+    if (expectedRemote && expectedRemote !== observedRemote && !body.confirmRemoteMismatch) {
+      return reply.code(409).send({
+        error: "recovery_project_remote_mismatch",
+        expectedRemote,
+        observedRemote,
+        confirmationRequired: true
+      });
+    }
+    const projectId = randomUUID();
+    const client = await database.connect();
+    try {
+      await client.query("BEGIN");
+      const locked = await client.query<{ status: string; project_id: string | null }>(
+        "SELECT status, project_id FROM recovery_project_selections WHERE id = $1 FOR UPDATE", [id]);
+      if (!locked.rows[0]) throw new RecoveryError("recovery_project_selection_not_found");
+      if (locked.rows[0]?.status === "resolved") {
+        await client.query("COMMIT");
+        return { selection: { id, status: "resolved", project_id: locked.rows[0].project_id } };
+      }
+      await client.query(
+        `INSERT INTO projects (id, name, relative_path, remote_origin, push_policy)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [projectId, selection.name, resolved.relativePath, resolved.inspection.remoteOrigin, selection.push_policy]
+      );
+      const updated = await client.query(
+        `UPDATE recovery_project_selections
+         SET status = 'resolved', project_id = $2, resolved_at = now()
+         WHERE id = $1 RETURNING *`, [id, projectId]);
+      await client.query("COMMIT");
+      return { selection: updated.rows[0], project: { id: projectId, name: selection.name, remoteOrigin: resolved.inspection.remoteOrigin } };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
+        return reply.code(409).send({ error: "project_already_registered" });
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
+
+  app.delete("/v1/recovery/imports/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const query = z.object({ purge: z.enum(["true"]).optional() }).parse(request.query ?? {});
+    const rolledBack = await rollbackPortableImport(database, id);
+    if (query.purge === "true") {
+      await database.query("DELETE FROM recovery_imports WHERE id = $1 AND status = 'rolled_back'", [id]);
+      return reply.code(204).send();
+    }
+    return rolledBack;
   });
 
   app.post("/v1/tasks", async (request, reply) => {
@@ -2410,6 +2543,13 @@ export function createApp(config: AppConfig, database: Database) {
     }
     if (error instanceof ReportSourceError) {
       return reply.code(404).send({ error: error.code });
+    }
+    if (error instanceof RecoveryError) {
+      const status = error.code.endsWith("_not_found") ? 404 : 409;
+      return reply.code(status).send({ error: error.code });
+    }
+    if (error instanceof PortableConfigError) {
+      return reply.code(400).send({ error: error.code });
     }
     if (error instanceof TiendanubeConnectionError) {
       const status = error.code.includes("connection_not_found") ? 404 : 409;

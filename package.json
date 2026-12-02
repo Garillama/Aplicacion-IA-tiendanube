@@ -9,6 +9,8 @@
     "test": "pnpm --filter @app/backend test",
     "smoke": "node scripts/smoke.mjs",
     "local:init": "node scripts/init-local-env.mjs",
+    "local:doctor": "node scripts/local-doctor.mjs",
+    "local:portable": "node scripts/portable-config.mjs",
     "dev:up": "docker compose --env-file .env.local up --build",
     "dev:down": "docker compose --env-file .env.local down",
     "dev:logs": "docker compose --env-file .env.local logs -f api worker"

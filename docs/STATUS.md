@@ -10,18 +10,17 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `010-empaquetado-recuperacion`.
-- Estado: especificacion 010 activa; implementacion pendiente.
+- Hito activo: `011-interfaz-escritorio` pendiente de especificacion.
+- Estado: hito 010 completado; sigue la interfaz de escritorio.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: check, 63 pruebas, build, migraciones 0001–0009 desde
-  base vacia y smoke Docker aprobados. Reportes de siete fuentes producen JSON,
-  Markdown y HTML estatico con procedencia, hashes, proyecciones reducidas y
-  almacenamiento confinado. QA no uso Internet, navegador, cuentas, diseños,
-  temas ni tiendas reales.
-- Tarea activa: implementar paquete portable, importacion idempotente, doctor y
-  copia cifrada opcional.
-- Siguiente accion exacta: probar contrato portable y cifrado antes de conectar
-  persistencia o scripts de recuperacion.
+- Ultimo punto verificado: doctor, check, 70 pruebas, build, migraciones
+  0001–0010 desde base vacia y smoke Docker aprobados. La recuperacion portable
+  excluye secretos/rutas, importa recursos apagados, exige reseleccionar Git y
+  admite backup scrypt + AES-256-GCM. QA no uso cuentas, tiendas ni publicacion;
+  PowerShell requiere prueba posterior en Windows real.
+- Tarea activa: ninguna; cierre documental y remoto del hito 010.
+- Siguiente accion exacta: especificar arquitectura y flujos del hito 011 con
+  Tauri, React y TypeScript sobre la API loopback existente.
 - Bloqueos: ninguno.
 - Ultimo commit funcional remoto: `c030961`.
 
@@ -116,11 +115,11 @@ dispositivo debe volver a conectar sus cuentas.
 
 ### 010 — Empaquetado y recuperacion
 
-- [ ] Instaladores locales para sistemas soportados.
-- [ ] Inicializacion segura por dispositivo.
-- [ ] Exportar/importar configuracion no sensible.
-- [ ] Copias de seguridad locales cifradas opcionales.
-- [ ] Procedimiento documentado de reconexion completa.
+- [x] Lanzadores locales revisables para POSIX y PowerShell.
+- [x] Inicializacion segura por dispositivo.
+- [x] Exportar/importar configuracion no sensible.
+- [x] Copias de seguridad portables cifradas opcionales.
+- [x] Procedimiento documentado de reconexion completa.
 
 ### 011 — Interfaz de escritorio
 

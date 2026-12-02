@@ -1,6 +1,6 @@
 # Especificacion 010 — Empaquetado y recuperacion
 
-Estado: activa
+Estado: completada
 
 ## Resultado esperado
 

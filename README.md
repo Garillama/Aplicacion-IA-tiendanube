@@ -43,6 +43,18 @@ Para detener el entorno:
 pnpm dev:down
 ```
 
+Diagnostico local sin imprimir secretos:
+
+```bash
+pnpm local:doctor
+```
+
+Los lanzadores `scripts/install-local.sh` y `scripts/install-local.ps1`
+comprueban Node, pnpm y Docker, instalan las dependencias del repositorio,
+inicializan `.env.local` solo si falta y levantan Compose. No descargan ni
+instalan herramientas del sistema. El flujo completo esta en
+[`docs/RECOVERY.md`](docs/RECOVERY.md).
+
 ## Proyectos locales
 
 `pnpm local:init` configura inicialmente `PROJECTS_ROOT_HOST` con la carpeta
@@ -225,13 +237,28 @@ un puente local para hacer efectivo el enlace al loopback del anfitrion. Los
 conectores con salida a Internet usan hosts fijos, permisos por herramienta y
 solo se ejecutan al conectar una cuenta local.
 
+## Portabilidad y recuperacion
+
+`pnpm local:portable export --output archivo.json` crea un paquete versionado
+sin secretos, IDs del dispositivo ni rutas personales. Al restaurarlo, las
+conexiones nacen desconectadas, los perfiles deshabilitados y los proyectos
+quedan pendientes de volver a seleccionar. El hash semantico hace idempotente
+una importacion aunque cambie la fecha de exportacion.
+
+`pnpm local:portable backup --output archivo.backup.json` cifra ese mismo
+paquete con scrypt y AES-256-GCM. La frase se solicita de forma interactiva o se
+lee desde un archivo privado; nunca se acepta como argumento. Esta copia no es
+un dump de la base y no transporta credenciales, worktrees, Redis o sesiones.
+Cada dispositivo debe reconectar Tiendanube, Search Console, Ubersuggest, Figma
+y proveedores de IA.
+
 ## Estado del producto
 
 La base implementa infraestructura local, secretos cifrados, proyectos/worktrees
 Git, orquestacion DAG, Tiendanube, auditoria SEO, Search Console readonly, el
 puerto MCP oficial de Ubersuggest, contexto Figma para propuestas Ipanema, el
-motor de rendimiento y calidad y reportes locales verificables. Las operaciones
-reales solo ocurren cuando el usuario conecta sus cuentas; el QA no usa
-credenciales ni modifica servicios externos. Empaquetado, interfaz de escritorio
-y la ejecucion real de OpenAI siguen pendientes.
+motor de rendimiento y calidad, reportes verificables y recuperacion portable
+sin secretos. Las operaciones reales solo ocurren cuando el usuario conecta sus
+cuentas; el QA no usa credenciales ni modifica servicios externos. La interfaz
+de escritorio y la ejecucion real de OpenAI siguen pendientes.
 

@@ -8,34 +8,48 @@
 
 ## Portabilidad
 
-- [ ] Implementar contrato, validacion, redaccion y hash.
-- [ ] Implementar exportacion/importacion idempotente.
-- [ ] Implementar proyectos pendientes y reconexion segura.
+- [x] Implementar contrato, validacion, redaccion y hash.
+- [x] Implementar exportacion/importacion idempotente.
+- [x] Implementar proyectos pendientes y reconexion segura.
 
 ## Empaquetado
 
-- [ ] Implementar doctor local sin secretos.
-- [ ] Implementar CLI de export, backup y restore.
-- [ ] Agregar lanzadores POSIX y PowerShell sin instalacion automatica.
+- [x] Implementar doctor local sin secretos.
+- [x] Implementar CLI de export, backup y restore.
+- [x] Agregar lanzadores POSIX y PowerShell sin instalacion automatica.
 
 ## Persistencia y API
 
-- [ ] Crear migracion 0010.
-- [ ] Crear rutas de recuperacion, seleccion y rollback.
-- [ ] Mantener importados desconectados/deshabilitados.
+- [x] Crear migracion 0010.
+- [x] Crear rutas de recuperacion, seleccion y rollback.
+- [x] Mantener importados desconectados/deshabilitados.
 
 ## Verificacion
 
-- [ ] Aprobar check, pruebas, build, migracion limpia y smoke.
-- [ ] Probar cifrado, frase incorrecta, alteracion e idempotencia.
-- [ ] Verificar cero secretos, rutas personales y residuos.
+- [x] Aprobar check, pruebas, build, migracion limpia y smoke.
+- [x] Probar cifrado, frase incorrecta, alteracion e idempotencia.
+- [x] Verificar cero secretos, rutas personales y residuos.
 
 ## Cierre
 
-- [ ] Documentar reconexion y plataformas.
-- [ ] Actualizar README y `docs/STATUS.md`.
+- [x] Documentar reconexion y plataformas.
+- [x] Actualizar README y `docs/STATUS.md`.
 - [ ] Commit y push a `origin/main`.
 
 ## Evidencia
 
-Pendiente de implementacion.
+- `pnpm local:doctor`: aprobado sin imprimir valores sensibles.
+- `sh -n scripts/install-local.sh`: aprobado; PowerShell queda pendiente de QA
+  en Windows real.
+- `pnpm check`: aprobado.
+- `pnpm test`: 70 pruebas aprobadas en 18 archivos.
+- `pnpm build`: aprobado.
+- Migraciones 0001–0010: aprobadas desde una base vacia.
+- `pnpm smoke`: aprobado en Docker con exportacion, rechazo de secreto,
+  importacion idempotente, reconexion local, proyecto pendiente, mismatch de
+  remoto, rollback y purge.
+- CLI export/backup/inspect aprobado con archivo temporal `0600`; frase correcta,
+  incorrecta y ciphertext alterado cubiertos por pruebas.
+- Sin Internet de aplicacion, cuentas, tiendas o publicacion. La reconstruccion
+  de imagen descargo las dependencias ya fijadas por el lockfile al invalidarse
+  su capa Docker.

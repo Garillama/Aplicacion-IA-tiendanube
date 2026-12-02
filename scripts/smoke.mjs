@@ -44,6 +44,7 @@ let figmaConnectionId;
 let qualityBeforeId;
 let qualityAfterId;
 let reportId;
+let recoveryImportId;
 const orchestrationRunIds = new Set();
 
 async function gitSnapshot() {
@@ -73,6 +74,19 @@ async function json(response) {
   return { response, payload };
 }
 
+async function waitForHealth(attempts = 40) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const response = await fetch(`${baseUrl}/health`);
+      if (response.ok) return json(response);
+    } catch {
+      // El contenedor puede estar iniciado antes de que Fastify escuche en loopback.
+    }
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));
+  }
+  throw new Error("La API local no alcanzo estado saludable");
+}
+
 async function waitForRun(runId, expectedStatuses, attempts = 40) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));
@@ -84,7 +98,7 @@ async function waitForRun(runId, expectedStatuses, attempts = 40) {
 
 try {
   const beforeGit = await gitSnapshot();
-  const health = await json(await fetch(`${baseUrl}/health`));
+  const health = await waitForHealth();
   assert(health.response.ok && health.payload.status === "ok", "Fallo /health");
 
   const unauthorized = await fetch(`${baseUrl}/v1/system/privacy`);
@@ -521,8 +535,82 @@ try {
   const exported = await json(await fetch(`${baseUrl}/v1/export`, { headers: authHeaders }));
   const exportedConnection = exported.payload.connections.find((item) => item.label === `smoke-${marker}`);
   assert(exported.payload.privacy.secretsIncluded === false, "La exportacion declara secretos");
-  assert(exportedConnection?.reconnect_required === true, "La exportacion no exige reconexion");
+  assert(exported.payload.privacy.localPathsIncluded === false, "La exportacion declara rutas locales");
+  assert(exportedConnection?.reconnectRequired === true, "La exportacion no exige reconexion");
+  assert(exported.payload.providerProfiles.every((profile) => profile.enabled === false), "La exportacion activo perfiles");
   assert(!JSON.stringify(exported.payload).includes(temporarySecret), "La exportacion filtro el secreto");
+
+  const rejectedPortableSecret = await fetch(`${baseUrl}/v1/recovery/imports`, {
+    method: "POST", headers: jsonHeaders,
+    body: JSON.stringify({
+      ...exported.payload,
+      connections: exported.payload.connections.map((connection, index) =>
+        index === 0 ? { ...connection, config: { ...connection.config, accessToken: temporarySecret } } : connection)
+    })
+  });
+  assert(rejectedPortableSecret.status === 400, "La importacion acepto un secreto portable");
+  const importedPortable = await json(await fetch(`${baseUrl}/v1/recovery/imports`, {
+    method: "POST", headers: jsonHeaders, body: JSON.stringify(exported.payload)
+  }));
+  assert(importedPortable.response.status === 201, "No se importo configuracion portable");
+  recoveryImportId = importedPortable.payload.importId;
+  const repeatedPortable = await json(await fetch(`${baseUrl}/v1/recovery/imports`, {
+    method: "POST", headers: jsonHeaders, body: JSON.stringify({ ...exported.payload, exportedAt: new Date().toISOString() })
+  }));
+  assert(repeatedPortable.response.status === 200 && repeatedPortable.payload.idempotent === true, "Importacion no fue idempotente");
+  assert(repeatedPortable.payload.importId === recoveryImportId, "Importacion idempotente cambio de ID");
+  const [connectionsAfterImport, profilesAfterImport] = await Promise.all([
+    json(await fetch(`${baseUrl}/v1/connections`, { headers: authHeaders })),
+    json(await fetch(`${baseUrl}/v1/provider-profiles`, { headers: authHeaders }))
+  ]);
+  for (const id of importedPortable.payload.summary.connectionIds) {
+    const imported = connectionsAfterImport.payload.connections.find((connection) => connection.id === id);
+    assert(imported?.status === "disconnected" && imported.has_secrets === false, "Conexion importada no quedo desconectada");
+  }
+  for (const id of importedPortable.payload.summary.profileIds) {
+    const imported = profilesAfterImport.payload.profiles.find((profile) => profile.id === id);
+    assert(imported?.enabled === false, "Perfil importado quedo habilitado");
+  }
+  const importedTiendanubeIndex = exported.payload.connections.findIndex((connection) => connection.provider === "tiendanube");
+  if (importedTiendanubeIndex >= 0) {
+    const reconnect = await json(await fetch(
+      `${baseUrl}/v1/connections/${importedPortable.payload.summary.connectionIds[importedTiendanubeIndex]}/reconnect`,
+      { method: "POST", headers: jsonHeaders, body: JSON.stringify({ secrets: { accessToken: temporarySecret } }) }
+    ));
+    assert(reconnect.response.ok && reconnect.payload.status === "configured", "No se reconecto conexion importada");
+    assert(!JSON.stringify(reconnect.payload).includes(temporarySecret), "La reconexion expuso el secreto");
+  }
+  const rolledBack = await json(await fetch(`${baseUrl}/v1/recovery/imports/${recoveryImportId}`, {
+    method: "DELETE", headers: authHeaders
+  }));
+  assert(rolledBack.payload.status === "rolled_back", "No se revirtio importacion portable");
+  const purgedPortable = await fetch(`${baseUrl}/v1/recovery/imports/${recoveryImportId}?purge=true`, { method: "DELETE", headers: authHeaders });
+  assert(purgedPortable.status === 204, "No se purgo historial de importacion portable");
+  recoveryImportId = undefined;
+
+  const projectRecovery = await json(await fetch(`${baseUrl}/v1/recovery/imports`, {
+    method: "POST", headers: jsonHeaders,
+    body: JSON.stringify({
+      schemaVersion: 2,
+      exportedAt: new Date().toISOString(),
+      privacy: { secretsIncluded: false, deviceDataIncluded: false, localPathsIncluded: false, reconnectOnNewDevice: true },
+      connections: [],
+      projects: [{ name: `recovery-${marker}`, remoteOrigin: "https://example.invalid/expected.git", pushPolicy: "manual", reselectPath: true }],
+      providerProfiles: []
+    })
+  }));
+  assert(projectRecovery.response.status === 201, "No se importo proyecto pendiente");
+  recoveryImportId = projectRecovery.payload.importId;
+  const recoveryDetail = await json(await fetch(`${baseUrl}/v1/recovery/imports/${recoveryImportId}`, { headers: authHeaders }));
+  const pendingSelection = recoveryDetail.payload.projectSelections[0];
+  assert(pendingSelection?.status === "pending" && !pendingSelection.project_id, "Proyecto importado no quedo pendiente");
+  const remoteMismatch = await fetch(`${baseUrl}/v1/recovery/projects/${pendingSelection.id}/select`, {
+    method: "POST", headers: jsonHeaders, body: JSON.stringify({ path: process.cwd() })
+  });
+  assert(remoteMismatch.status === 409, "La recuperacion acepto un remoto Git distinto sin confirmacion");
+  const purgedProjectRecovery = await fetch(`${baseUrl}/v1/recovery/imports/${recoveryImportId}?purge=true`, { method: "DELETE", headers: authHeaders });
+  assert(purgedProjectRecovery.status === 204, "No se purgo historial de proyecto pendiente");
+  recoveryImportId = undefined;
 
   const createdProject = await json(await fetch(`${baseUrl}/v1/projects`, {
     method: "POST",
@@ -661,6 +749,7 @@ try {
       "figma-oauth-pkce-minimal-scope",
       "performance-quality-comparison",
       "reports-artifacts-provenance",
+      "portable-recovery-idempotent",
       "secret-free-export",
       "read-only-git-project",
       "isolated-git-workspace",
@@ -694,6 +783,9 @@ try {
   }
   if (reportId) {
     await fetch(`${baseUrl}/v1/reports/${reportId}`, { method: "DELETE", headers: authHeaders });
+  }
+  if (recoveryImportId) {
+    await fetch(`${baseUrl}/v1/recovery/imports/${recoveryImportId}?purge=true`, { method: "DELETE", headers: authHeaders });
   }
   if (taskId) {
     await fetch(`${baseUrl}/v1/tasks/${taskId}`, { method: "DELETE", headers: authHeaders });
