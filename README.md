@@ -153,6 +153,26 @@ este dispositivo; no se aceptan API keys ni scraping. Los resultados externos se
 guardan con procedencia y como datos que requieren verificacion, listos para los
 reportes del hito 009.
 
+## Figma a Tiendanube
+
+Figma se conecta por token personal o por OAuth 2 con PKCE. En ambos casos las
+credenciales se cifran localmente y deben volver a configurarse en otro equipo.
+El modo OAuth usa `file_content:read`; la lectura de variables es opcional porque
+requiere `file_variables:read` y disponibilidad Enterprise. El modo de token
+personal usa el encabezado oficial `X-Figma-Token`.
+
+Una inspeccion recibe la URL HTTPS de un archivo o nodo en `www.figma.com`. Para
+un nodo solicita conjuntamente su arbol y un render PNG, elimina plugin data y
+propiedades no necesarias, limita profundidad/cantidad/texto y registra tokens
+observados, componentes y referencias de assets. La URL temporal del render se
+devuelve para revision pero no se guarda como un asset definitivo.
+
+La propuesta prioriza secciones y bloques nativos Ipanema y separa section,
+blocks, settings, preset, template JSON y archivos candidatos. Siempre nace como
+`proposal_unverified`: aprobar su hash no modifica archivos, Figma ni la tienda.
+Antes de implementar un diseño real se debe contrastar el tema actual, descargar
+y verificar cada asset, renderizar el storefront y compararlo con la captura.
+
 ## Servicios
 
 - `api`: configuracion, conexiones, catalogo, tareas y exportacion segura.
@@ -169,9 +189,9 @@ solo se ejecutan al conectar una cuenta local.
 ## Estado del producto
 
 La base implementa infraestructura local, secretos cifrados, proyectos/worktrees
-Git, orquestacion DAG, Tiendanube, auditoria SEO, Search Console readonly y el
-puerto MCP oficial de Ubersuggest. Las operaciones reales solo ocurren cuando el
-usuario conecta sus cuentas; el QA no usa credenciales ni modifica servicios
-externos. Figma, reportes finales, interfaz de escritorio y la ejecucion real de
-OpenAI siguen pendientes.
+Git, orquestacion DAG, Tiendanube, auditoria SEO, Search Console readonly, el
+puerto MCP oficial de Ubersuggest y contexto Figma para propuestas Ipanema. Las
+operaciones reales solo ocurren cuando el usuario conecta sus cuentas; el QA no
+usa credenciales ni modifica servicios externos. Rendimiento, reportes finales,
+interfaz de escritorio y la ejecucion real de OpenAI siguen pendientes.
 

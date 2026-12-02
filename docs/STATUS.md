@@ -10,16 +10,17 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `007-figma-tiendanube`.
-- Estado: especificacion 007 activa; implementacion pendiente.
+- Hito activo: `008-rendimiento-calidad` (pendiente de especificacion).
+- Estado: hito 007 implementado y verificado localmente; validacion visual real
+  requiere una URL Figma y un tema local actual.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: check, 42 pruebas, build, migraciones 0001–0006 desde
-  base vacia y smoke Docker aprobados. El motor SEO clasifica evidencia local;
-  Search Console usa OAuth PKCE readonly y Ubersuggest su MCP oficial con
-  allowlist de lectura. QA no uso Internet, cuentas reales ni datos comerciales.
-- Tarea activa: implementar conexion y cliente Figma local.
-- Siguiente accion exacta: probar parser de URL, OAuth/token manual y transporte
-  REST falso antes de persistir contexto o propuestas.
+- Ultimo punto verificado: check, 50 pruebas, build, migraciones 0001–0007 desde
+  base vacia y smoke Docker aprobados. Figma dispone de token manual/OAuth PKCE,
+  contexto y captura de nodo, tokens/assets sanitizados y propuesta Ipanema con
+  hash. QA no uso Internet, cuentas, diseños ni tiendas reales.
+- Tarea activa: preparar la especificacion SDD del hito 008.
+- Siguiente accion exacta: definir captura de red, presupuesto de rendimiento y
+  evidencia antes/despues sin confundir laboratorio con datos de campo.
 - Bloqueos: ninguno.
 - Ultimo commit funcional remoto: `ae64a8e`.
 
@@ -90,11 +91,11 @@ dispositivo debe volver a conectar sus cuentas.
 
 ### 007 — Figma a Tiendanube
 
-- [ ] Conexion local Figma.
-- [ ] Campo de URL de archivo/nodo.
-- [ ] Extraccion de estructura, recursos y tokens.
-- [ ] Propuesta compatible con componentes Tiendanube.
-- [ ] Comparacion visual y QA.
+- [x] Conexion local Figma por token manual u OAuth PKCE.
+- [x] Campo y parser seguro de URL de archivo/nodo.
+- [x] Extraccion acotada de estructura, recursos y tokens observados.
+- [x] Propuesta Ipanema revisable; compatibilidad pendiente hasta contrastar tema.
+- [x] Captura objetivo y contrato de comparacion/QA; ejecucion real al conectar diseño y tema.
 
 ### 008 — Rendimiento y calidad
 

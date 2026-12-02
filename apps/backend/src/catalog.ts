@@ -48,12 +48,17 @@ export const connectors: ConnectorDefinition[] = [
   {
     id: "figma",
     name: "Figma",
-    auth: "oauth",
+    auth: "manual-or-oauth",
     localOnly: true,
     fields: [
-      { key: "fileUrl", label: "URL de Figma", secret: false, required: false, help: "Puede indicarse por tarea." }
+      { key: "authMode", label: "Modo de conexion", secret: false, required: true, help: "Token personal u OAuth 2." },
+      { key: "accessToken", label: "Token personal", secret: true, required: false, help: "Solo modo manual; se cifra localmente." },
+      { key: "clientId", label: "OAuth Client ID", secret: false, required: false, help: "Requerido para iniciar sesion con una app Figma." },
+      { key: "clientSecret", label: "OAuth Client secret", secret: true, required: false, help: "Se cifra y nunca se exporta." },
+      { key: "includeVariables", label: "Variables Enterprise", secret: false, required: false, help: "Solicita file_variables:read cuando el plan lo permite." },
+      { key: "fileUrl", label: "URL de archivo o nodo", secret: false, required: false, help: "Se indica por inspeccion." }
     ],
-    capabilities: ["files.read", "nodes.read", "assets.read"]
+    capabilities: ["files.read", "nodes.read", "renders.read", "variables.read.optional", "design-context.propose", "oauth.pkce"]
   },
   {
     id: "ubersuggest",
@@ -80,7 +85,7 @@ export const agents = [
   { id: "tiendanube-builder", name: "Constructor Tiendanube", capabilities: ["storefront.read", "storefront.propose", "storefront.write"], tools: ["context.read", "tiendanube.read", "project.inspect", "workspace.propose", "tiendanube.propose"] },
   { id: "seo", name: "SEO e indexacion", capabilities: ["seo.audit", "schema.audit", "url-inspection.read"], tools: ["context.read", "seo.inspect", "search-console.read", "ubersuggest.read"] },
   { id: "performance", name: "Rendimiento", capabilities: ["performance.audit", "network.inspect"], tools: ["context.read", "performance.inspect"] },
-  { id: "figma", name: "Figma a Tiendanube", capabilities: ["figma.read", "storefront.propose"], tools: ["context.read", "figma.inspect", "workspace.propose"] },
+  { id: "figma", name: "Figma a Tiendanube", capabilities: ["figma.read", "design-context.extract", "storefront.propose"], tools: ["context.read", "figma.inspect", "workspace.propose"] },
   { id: "reviewer", name: "Revisor", capabilities: ["diff.read", "qa.review"], tools: ["context.read", "diff.inspect", "qa.inspect"] },
   { id: "reporter", name: "Reportes", capabilities: ["reports.create", "artifacts.write"], tools: ["context.read", "run.summarize", "report.propose"] }
 ] as const;

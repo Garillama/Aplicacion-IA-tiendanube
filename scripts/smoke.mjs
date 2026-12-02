@@ -40,6 +40,7 @@ let taskId;
 let seoAuditId;
 let searchConsoleConnectionId;
 let ubersuggestConnectionId;
+let figmaConnectionId;
 const orchestrationRunIds = new Set();
 
 async function gitSnapshot() {
@@ -276,12 +277,35 @@ try {
   const connectionsAfterSeo = await json(await fetch(`${baseUrl}/v1/connections`, { headers: authHeaders }));
   assert(!JSON.stringify(connectionsAfterSeo.payload).includes(fakeMcpToken), "Listado expuso token MCP");
 
+  const figmaConnection = await json(await fetch(`${baseUrl}/v1/connections`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      provider: "figma",
+      label: `smoke-figma-${marker}`,
+      config: { authMode: "oauth", clientId: "figma-client-smoke", includeVariables: false },
+      secrets: { clientSecret: `figma-${temporarySecret}` }
+    })
+  }));
+  assert(figmaConnection.response.status === 201, "No se creo conexion Figma OAuth");
+  figmaConnectionId = figmaConnection.payload.id;
+  const figmaOauth = await json(await fetch(`${baseUrl}/v1/figma/connections/${figmaConnectionId}/oauth/start`, {
+    method: "POST", headers: authHeaders
+  }));
+  assert(figmaOauth.payload.authorizationUrl.startsWith("https://www.figma.com/oauth?"), "OAuth Figma no usa host oficial");
+  assert(figmaOauth.payload.authorizationUrl.includes("code_challenge_method=S256"), "OAuth Figma no usa PKCE S256");
+  assert(figmaOauth.payload.scopes.length === 1 && figmaOauth.payload.scopes[0] === "file_content:read", "OAuth Figma excede scope minimo");
+  assert(figmaOauth.payload.browser === "external", "OAuth Figma no exige navegador externo");
+  assert(!JSON.stringify(figmaOauth.payload).includes(temporarySecret), "OAuth Figma expuso client secret");
+
   await fetch(`${baseUrl}/v1/seo/audits/${seoAuditId}`, { method: "DELETE", headers: authHeaders });
   seoAuditId = undefined;
   await fetch(`${baseUrl}/v1/connections/${searchConsoleConnectionId}`, { method: "DELETE", headers: authHeaders });
   searchConsoleConnectionId = undefined;
   await fetch(`${baseUrl}/v1/connections/${ubersuggestConnectionId}`, { method: "DELETE", headers: authHeaders });
   ubersuggestConnectionId = undefined;
+  await fetch(`${baseUrl}/v1/connections/${figmaConnectionId}`, { method: "DELETE", headers: authHeaders });
+  figmaConnectionId = undefined;
 
   const createdProfile = await json(await fetch(`${baseUrl}/v1/provider-profiles`, {
     method: "POST",
@@ -539,6 +563,7 @@ try {
       "seo-inventory-classification",
       "search-console-pkce-readonly",
       "ubersuggest-official-mcp-session",
+      "figma-oauth-pkce-minimal-scope",
       "secret-free-export",
       "read-only-git-project",
       "isolated-git-workspace",
@@ -560,6 +585,9 @@ try {
   }
   if (ubersuggestConnectionId) {
     await fetch(`${baseUrl}/v1/connections/${ubersuggestConnectionId}`, { method: "DELETE", headers: authHeaders });
+  }
+  if (figmaConnectionId) {
+    await fetch(`${baseUrl}/v1/connections/${figmaConnectionId}`, { method: "DELETE", headers: authHeaders });
   }
   if (taskId) {
     await fetch(`${baseUrl}/v1/tasks/${taskId}`, { method: "DELETE", headers: authHeaders });

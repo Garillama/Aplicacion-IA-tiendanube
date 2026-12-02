@@ -31,6 +31,21 @@ import {
   refreshGoogleToken
 } from "./search-console-client.js";
 import { UBERSUGGEST_MCP_ENDPOINT, UbersuggestMcpClient, UbersuggestMcpError } from "./ubersuggest-mcp.js";
+import {
+  FIGMA_CONTENT_SCOPE,
+  FigmaClient,
+  FigmaError,
+  createFigmaPkce,
+  exchangeFigmaCode,
+  parseFigmaUrl,
+  refreshFigmaToken
+} from "./figma-client.js";
+import {
+  deriveFigmaContext,
+  proposeIpanemaComposition,
+  sanitizeFigmaNode,
+  sanitizeFigmaVariables
+} from "./figma-design-context.js";
 
 const createConnectionSchema = z.object({
   provider: z.string().min(1),
@@ -139,6 +154,22 @@ const inspectUrlSchema = z.object({
 });
 
 const ubersuggestSessionSchema = z.object({ accessToken: z.string().min(20).max(10_000) });
+
+const figmaManualConfigSchema = z.object({ authMode: z.literal("manual"), includeVariables: z.boolean().default(false) });
+const figmaOauthConfigSchema = z.object({
+  authMode: z.literal("oauth"),
+  clientId: z.string().min(5).max(300),
+  includeVariables: z.boolean().default(false)
+});
+const createFigmaInspectionSchema = z.object({
+  connectionId: z.string().uuid(),
+  fileUrl: z.string().url().max(2_048),
+  depth: z.number().int().min(1).max(12).default(8),
+  includeVariables: z.boolean().default(false)
+});
+const updateFigmaProposalSchema = z.object({
+  proposal: z.record(z.string(), z.unknown()).refine((value) => JSON.stringify(value).length <= 500_000, "proposal_too_large")
+});
 
 const createTaskSchema = z.object({
   agentId: z.string().min(1),
@@ -423,6 +454,34 @@ export function createApp(config: AppConfig, database: Database) {
     return new UbersuggestMcpClient(secrets.accessToken);
   };
 
+  const getFigmaClient = async (id: string) => {
+    const connection = await getConnectorConnection(id, "figma");
+    if (!connection.encrypted_secrets) throw new FigmaError("authentication_required");
+    const secrets = vault.decrypt(connection.encrypted_secrets, `connection:${id}`);
+    if (!secrets.accessToken) throw new FigmaError("authentication_required");
+    const expiresAt = typeof connection.config.expiresAt === "string" ? Date.parse(connection.config.expiresAt) : Number.POSITIVE_INFINITY;
+    if (connection.config.authMode === "oauth" && expiresAt <= Date.now() + 60_000) {
+      if (typeof connection.config.clientId !== "string" || !secrets.clientSecret || !secrets.refreshToken) {
+        throw new FigmaError("oauth_refresh_unavailable");
+      }
+      const refreshed = await refreshFigmaToken({
+        clientId: connection.config.clientId,
+        clientSecret: secrets.clientSecret,
+        refreshToken: secrets.refreshToken,
+        signal: AbortSignal.timeout(30_000)
+      });
+      secrets.accessToken = refreshed.accessToken;
+      if (refreshed.refreshToken) secrets.refreshToken = refreshed.refreshToken;
+      const nextConfig = { ...connection.config, expiresAt: new Date(Date.now() + refreshed.expiresIn * 1000).toISOString() };
+      await database.query(
+        "UPDATE connections SET config = $2, encrypted_secrets = $3, status = 'connected', updated_at = now() WHERE id = $1",
+        [id, nextConfig, vault.encrypt(secrets, `connection:${id}`)]
+      );
+    }
+    const authMode = connection.config.authMode === "manual" ? "manual" : "oauth";
+    return { client: new FigmaClient(secrets.accessToken, fetch, authMode), connection };
+  };
+
   const findRun = async (id: string): Promise<OrchestrationRunRow | null> => {
     const result = await database.query<OrchestrationRunRow>(
       "SELECT * FROM orchestration_runs WHERE id = $1",
@@ -508,6 +567,19 @@ export function createApp(config: AppConfig, database: Database) {
     } else if (body.provider === "ubersuggest") {
       if (Object.keys(body.secrets).length) return reply.code(400).send({ error: "ubersuggest_oauth_required" });
       normalizedConfig = { authMode: "remote-mcp-oauth", endpoint: UBERSUGGEST_MCP_ENDPOINT };
+    } else if (body.provider === "figma") {
+      const authMode = body.config.authMode ?? "manual";
+      if (authMode === "manual") {
+        normalizedConfig = figmaManualConfigSchema.parse(body.config);
+        if (!body.secrets.accessToken || Object.keys(body.secrets).some((key) => key !== "accessToken")) {
+          return reply.code(400).send({ error: "figma_access_token_required" });
+        }
+      } else if (authMode === "oauth") {
+        normalizedConfig = figmaOauthConfigSchema.parse(body.config);
+        if (!body.secrets.clientSecret || Object.keys(body.secrets).some((key) => key !== "clientSecret")) {
+          return reply.code(400).send({ error: "figma_client_secret_required" });
+        }
+      } else return reply.code(400).send({ error: "figma_auth_mode_invalid" });
     }
     const id = randomUUID();
     const encryptedSecrets = Object.keys(body.secrets).length
@@ -1211,6 +1283,204 @@ export function createApp(config: AppConfig, database: Database) {
     return { evidenceLevel: "requires_external_verification", observedAt: new Date().toISOString(), result };
   });
 
+  app.post("/v1/figma/connections/:id/oauth/start", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const connection = await getConnectorConnection(id, "figma");
+    if (connection.config.authMode !== "oauth" || typeof connection.config.clientId !== "string" || !connection.encrypted_secrets) {
+      return reply.code(409).send({ error: "figma_oauth_not_configured" });
+    }
+    const state = randomBytes(32).toString("base64url");
+    const stateHash = createHash("sha256").update(state).digest("hex");
+    const pkce = createFigmaPkce();
+    const stateId = randomUUID();
+    const redirectUri = `http://127.0.0.1:${config.apiPort}/oauth/figma/callback`;
+    await database.query(
+      `INSERT INTO figma_oauth_states (id, connection_id, state_hash, encrypted_verifier, redirect_uri, expires_at)
+       VALUES ($1, $2, $3, $4, $5, now() + interval '5 minutes')`,
+      [stateId, id, stateHash, vault.encrypt({ verifier: pkce.verifier }, `figma-oauth:${stateId}`), redirectUri]
+    );
+    const scopes = [FIGMA_CONTENT_SCOPE, ...(connection.config.includeVariables === true ? ["file_variables:read"] : [])];
+    const url = new URL("https://www.figma.com/oauth");
+    url.search = new URLSearchParams({
+      client_id: connection.config.clientId,
+      redirect_uri: redirectUri,
+      scope: scopes.join(","),
+      state,
+      response_type: "code",
+      code_challenge: pkce.challenge,
+      code_challenge_method: "S256"
+    }).toString();
+    return { authorizationUrl: url.toString(), redirectUri, scopes, expiresInSeconds: 300, browser: "external" };
+  });
+
+  app.get("/oauth/figma/callback", async (request, reply) => {
+    const query = z.object({ state: z.string().min(20), code: z.string().min(1).max(2_000) }).parse(request.query);
+    const stateHash = createHash("sha256").update(query.state).digest("hex");
+    const state = await database.query<{
+      id: string; connection_id: string; encrypted_verifier: string; redirect_uri: string;
+    }>(
+      `UPDATE figma_oauth_states SET consumed_at = now()
+       WHERE state_hash = $1 AND consumed_at IS NULL AND expires_at > now() RETURNING *`,
+      [stateHash]
+    );
+    if (!state.rowCount) return reply.code(400).send({ error: "oauth_state_invalid_or_expired" });
+    const oauth = state.rows[0]!;
+    const connection = await getConnectorConnection(oauth.connection_id, "figma");
+    const currentSecrets = connection.encrypted_secrets
+      ? vault.decrypt(connection.encrypted_secrets, `connection:${connection.id}`) : {};
+    const verifier = vault.decrypt(oauth.encrypted_verifier, `figma-oauth:${oauth.id}`).verifier;
+    if (!verifier || !currentSecrets.clientSecret || typeof connection.config.clientId !== "string") {
+      return reply.code(409).send({ error: "figma_oauth_state_invalid" });
+    }
+    try {
+      const token = await exchangeFigmaCode({
+        clientId: connection.config.clientId,
+        clientSecret: currentSecrets.clientSecret,
+        code: query.code,
+        verifier,
+        redirectUri: oauth.redirect_uri,
+        signal: AbortSignal.timeout(25_000)
+      });
+      if (!token.refreshToken) throw new FigmaError("oauth_response_invalid");
+      const encrypted = vault.encrypt({
+        clientSecret: currentSecrets.clientSecret,
+        accessToken: token.accessToken,
+        refreshToken: token.refreshToken
+      }, `connection:${connection.id}`);
+      const nextConfig = {
+        ...connection.config,
+        expiresAt: new Date(Date.now() + token.expiresIn * 1000).toISOString(),
+        userId: token.userId
+      };
+      await database.query(
+        "UPDATE connections SET status = 'connected', config = $2, encrypted_secrets = $3, updated_at = now() WHERE id = $1",
+        [connection.id, nextConfig, encrypted]
+      );
+      return {
+        status: "connected",
+        connectionId: connection.id,
+        scopes: [FIGMA_CONTENT_SCOPE, ...(connection.config.includeVariables === true ? ["file_variables:read"] : [])]
+      };
+    } catch {
+      await database.query("UPDATE connections SET status = 'error', updated_at = now() WHERE id = $1", [connection.id]);
+      return reply.code(502).send({ error: "figma_oauth_exchange_failed" });
+    }
+  });
+
+  app.get("/v1/figma/inspections", async (request) => {
+    const query = z.object({ connectionId: z.string().uuid().optional() }).parse(request.query ?? {});
+    const result = query.connectionId
+      ? await database.query("SELECT * FROM figma_inspections WHERE connection_id = $1 ORDER BY created_at DESC", [query.connectionId])
+      : await database.query("SELECT * FROM figma_inspections ORDER BY created_at DESC");
+    return { inspections: result.rows };
+  });
+
+  app.get("/v1/figma/inspections/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query("SELECT * FROM figma_inspections WHERE id = $1", [id]);
+    if (!result.rowCount) return reply.code(404).send({ error: "figma_inspection_not_found" });
+    return { inspection: result.rows[0] };
+  });
+
+  app.post("/v1/figma/inspections", async (request, reply) => {
+    const body = createFigmaInspectionSchema.parse(request.body);
+    const target = parseFigmaUrl(body.fileUrl);
+    const { client, connection } = await getFigmaClient(body.connectionId);
+    if (body.includeVariables && connection.config.includeVariables !== true) {
+      return reply.code(409).send({ error: "figma_variables_scope_not_configured" });
+    }
+    const inspected = await client.inspect(target, body.depth, AbortSignal.timeout(60_000));
+    const nodeContainer = target.nodeId && inspected.file.nodes && typeof inspected.file.nodes === "object"
+      ? (inspected.file.nodes as Record<string, unknown>)[target.nodeId] : null;
+    const rootSource = target.nodeId
+      ? nodeContainer && typeof nodeContainer === "object" ? (nodeContainer as Record<string, unknown>).document : null
+      : inspected.file.document;
+    if (!rootSource) return reply.code(422).send({ error: "figma_target_node_missing" });
+    const context = deriveFigmaContext(sanitizeFigmaNode(rootSource));
+    const variables = body.includeVariables
+      ? sanitizeFigmaVariables(await client.getVariables(target.fileKey, AbortSignal.timeout(30_000)))
+      : { available: false, reason: "not_requested_or_scope_unavailable" };
+    const renderImages = inspected.render?.images && typeof inspected.render.images === "object"
+      ? inspected.render.images as Record<string, unknown> : {};
+    const temporaryRenderUrl = target.nodeId && typeof renderImages[target.nodeId] === "string"
+      && /^https:\/\//u.test(renderImages[target.nodeId] as string) ? renderImages[target.nodeId] as string : null;
+    const persistedContext = {
+      ...context,
+      variables,
+      screenshot: {
+        requested: Boolean(target.nodeId),
+        available: Boolean(temporaryRenderUrl),
+        persistedUrl: false,
+        note: "temporary_figma_render_must_be_downloaded_and_verified_before_implementation"
+      }
+    };
+    const proposal = inspected.selectionRequired
+      ? { compatibility: "selection_required", strategy: "select_a_specific_node_before_component_mapping" }
+      : proposeIpanemaComposition(context);
+    const metadata = {
+      name: typeof inspected.file.name === "string" ? inspected.file.name.slice(0, 500) : null,
+      version: typeof inspected.file.version === "string" ? inspected.file.version.slice(0, 200) : null,
+      lastModified: typeof inspected.file.lastModified === "string" ? inspected.file.lastModified : null,
+      editorType: typeof inspected.file.editorType === "string" ? inspected.file.editorType.slice(0, 100) : null
+    };
+    const reviewHash = proposalHash(proposal);
+    const id = randomUUID();
+    const result = await database.query(
+      `INSERT INTO figma_inspections (
+         id, connection_id, source_url, file_key, node_id, status, file_metadata,
+         design_context, proposal, review_hash, observed_at
+       ) VALUES ($1, $2, $3, $4, $5, 'review', $6, $7, $8, $9, now()) RETURNING *`,
+      [id, body.connectionId, target.sourceUrl, target.fileKey, target.nodeId,
+        JSON.stringify(metadata), JSON.stringify(persistedContext), JSON.stringify(proposal), reviewHash]
+    );
+    return reply.code(201).send({ inspection: result.rows[0], temporaryRenderUrl });
+  });
+
+  app.patch("/v1/figma/inspections/:id/proposal", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = updateFigmaProposalSchema.parse(request.body);
+    if (containsSensitiveKey(body.proposal)) return reply.code(400).send({ error: "proposal_contains_secret" });
+    const reviewHash = proposalHash(body.proposal);
+    const result = await database.query(
+      `UPDATE figma_inspections SET proposal = $2, status = 'review', review_hash = $3,
+         approved_hash = NULL, approved_at = NULL, reviewed_at = now(), updated_at = now()
+       WHERE id = $1 AND status IN ('review', 'approved') RETURNING *`,
+      [id, JSON.stringify(body.proposal), reviewHash]
+    );
+    if (!result.rowCount) return reply.code(409).send({ error: "figma_inspection_not_editable" });
+    return { inspection: result.rows[0] };
+  });
+
+  app.post("/v1/figma/inspections/:id/approve", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = reviewHashSchema.parse(request.body);
+    const result = await database.query(
+      `UPDATE figma_inspections SET status = 'approved', approved_hash = review_hash,
+         approved_at = now(), updated_at = now()
+       WHERE id = $1 AND status = 'review' AND review_hash = $2 RETURNING *`,
+      [id, body.reviewHash]
+    );
+    if (!result.rowCount) return reply.code(409).send({ error: "figma_review_hash_mismatch" });
+    return { inspection: result.rows[0] };
+  });
+
+  app.post("/v1/figma/inspections/:id/reject", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query(
+      `UPDATE figma_inspections SET status = 'rejected', approved_hash = NULL, updated_at = now()
+       WHERE id = $1 AND status IN ('review', 'approved') RETURNING *`, [id]
+    );
+    if (!result.rowCount) return reply.code(409).send({ error: "figma_inspection_not_rejectable" });
+    return { inspection: result.rows[0] };
+  });
+
+  app.delete("/v1/figma/inspections/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query("DELETE FROM figma_inspections WHERE id = $1 RETURNING id", [id]);
+    if (!result.rowCount) return reply.code(404).send({ error: "figma_inspection_not_found" });
+    return reply.code(204).send();
+  });
+
   app.get("/v1/provider-profiles", async () => {
     const result = await database.query<ProviderProfileRow>(
       "SELECT * FROM provider_profiles ORDER BY created_at DESC"
@@ -1848,6 +2118,16 @@ export function createApp(config: AppConfig, database: Database) {
     if (error instanceof UbersuggestMcpError) {
       return reply.code(error.code === "oauth_required" ? 409 : error.status && error.status >= 500 ? 502 : 400)
         .send({ error: error.code, upstreamStatus: error.status });
+    }
+    if (error instanceof FigmaError) {
+      const status = error.code === "authentication_required" ? 409
+        : error.status && [401, 403].includes(error.status) ? 424
+          : error.status === 404 ? 404 : error.status === 429 || (error.status ?? 0) >= 500 ? 502 : 400;
+      return reply.code(status).send({
+        error: error.code,
+        upstreamStatus: error.status,
+        retryAfterSeconds: error.retryAfterSeconds
+      });
     }
     app.log.error(error);
     return reply.code(500).send({ error: "internal_error" });

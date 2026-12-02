@@ -1,6 +1,6 @@
 # Especificacion 007 — Figma a Tiendanube
 
-Estado: activa
+Estado: completada
 
 ## Resultado esperado
 
@@ -66,6 +66,7 @@ repositorio registrado y no publica una tienda.
 ## Fuentes
 
 - [Autenticacion Figma](https://developers.figma.com/docs/rest-api/authentication/)
+- [Tokens personales Figma](https://developers.figma.com/docs/rest-api/personal-access-tokens/)
 - [OAuth apps Figma](https://developers.figma.com/docs/rest-api/oauth-apps/)
 - [Scopes Figma](https://developers.figma.com/docs/rest-api/scopes/)
 - [Files endpoints](https://developers.figma.com/docs/rest-api/file-endpoints/)

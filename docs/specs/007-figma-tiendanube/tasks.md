@@ -8,39 +8,49 @@
 
 ## Conexion y cliente Figma
 
-- [ ] Implementar URL parser, token manual y OAuth PKCE.
-- [ ] Implementar File/File Nodes, render y variables opcionales.
-- [ ] Manejar errores, rate limit, limites y host fijo.
+- [x] Implementar URL parser, token manual y OAuth PKCE.
+- [x] Implementar File/File Nodes, render y variables opcionales.
+- [x] Manejar errores, rate limit, limites y host fijo.
 
 ## Contexto de diseño
 
-- [ ] Sanitizar jerarquia y propiedades permitidas.
-- [ ] Extraer tokens observables y referencias de assets.
-- [ ] Conservar captura solicitada y procedencia sin tratarla como asset final.
+- [x] Sanitizar jerarquia y propiedades permitidas.
+- [x] Extraer tokens observables y referencias de assets.
+- [x] Conservar captura solicitada y procedencia sin tratarla como asset final.
 
 ## Propuesta Ipanema
 
-- [ ] Mapear composicion nativa y archivos candidatos.
-- [ ] Registrar riesgos responsive, SEO, rendimiento y accesibilidad.
-- [ ] Implementar hash, aprobacion, rechazo e invalidacion.
+- [x] Mapear composicion nativa y archivos candidatos.
+- [x] Registrar riesgos responsive, SEO, rendimiento y accesibilidad.
+- [x] Implementar hash, aprobacion, rechazo e invalidacion.
 
 ## Persistencia y API
 
-- [ ] Crear migracion 0007.
-- [ ] Crear/consultar/eliminar inspecciones.
-- [ ] Integrar catalogo y exportacion segura.
+- [x] Crear migracion 0007.
+- [x] Crear/consultar/eliminar inspecciones.
+- [x] Integrar catalogo y exportacion segura.
 
 ## Verificacion
 
-- [ ] Probar todo sin red ni cuenta Figma.
-- [ ] Aprobar check, pruebas, build, migracion limpia y smoke.
-- [ ] Verificar cero secretos, contenido completo y residuos.
+- [x] Probar todo sin red ni cuenta Figma.
+- [x] Aprobar check, pruebas, build, migracion limpia y smoke.
+- [x] Verificar cero secretos, contenido completo y residuos.
 
 ## Cierre
 
-- [ ] Actualizar README y `docs/STATUS.md`.
+- [x] Actualizar README y `docs/STATUS.md`.
 - [ ] Commit y push a `origin/main`.
 
 ## Evidencia
 
-Pendiente de implementacion.
+- `pnpm check`: aprobado.
+- `pnpm test`: 13 archivos y 50 pruebas aprobadas.
+- `pnpm build`: aprobado.
+- Migracion limpia: 0001–0007 aplicadas; tablas `figma_inspections` y
+  `figma_oauth_states` verificadas y base temporal eliminada.
+- `pnpm smoke`: aprobado en Docker con OAuth Figma/PKCE y scope minimo; no hizo
+  llamadas externas.
+- Unitarias: transporte falso comprobo nodos+render, PAT/OAuth, rate limit,
+  sanitizacion, tokens, assets y propuesta no verificada.
+- Limite: no se ejecuto comparacion visual de storefront porque no se proporciono
+  una URL Figma ni existe un tema local configurado en el proyecto de referencia.
