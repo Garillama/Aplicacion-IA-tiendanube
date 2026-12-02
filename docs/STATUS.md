@@ -10,18 +10,17 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `009-reportes-artefactos`.
-- Estado: especificacion 009 activa; implementacion pendiente.
+- Hito activo: `010-empaquetado-recuperacion` pendiente de especificacion.
+- Estado: hito 009 completado; sigue empaquetado y recuperacion por dispositivo.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: check, 57 pruebas, build, migraciones 0001–0008 desde
-  base vacia y smoke Docker aprobados. El motor de calidad ingiere evidencia
-  saneada, separa campo/laboratorio, analiza red, accesibilidad y responsive y
-  compara perfiles equivalentes. QA no uso Internet, navegador, cuentas,
-  diseños, temas ni tiendas reales.
-- Tarea activa: implementar motor de reportes, proyecciones de fuentes y
-  almacenamiento de artefactos.
-- Siguiente accion exacta: probar redaccion, renderizadores y confinamiento de
-  rutas antes de conectar la persistencia.
+- Ultimo punto verificado: check, 63 pruebas, build, migraciones 0001–0009 desde
+  base vacia y smoke Docker aprobados. Reportes de siete fuentes producen JSON,
+  Markdown y HTML estatico con procedencia, hashes, proyecciones reducidas y
+  almacenamiento confinado. QA no uso Internet, navegador, cuentas, diseños,
+  temas ni tiendas reales.
+- Tarea activa: ninguna; cierre documental y remoto del hito 009.
+- Siguiente accion exacta: especificar el hito 010 para inicializacion,
+  respaldo local cifrado opcional y reconexion completa por dispositivo.
 - Bloqueos: ninguno.
 - Ultimo commit funcional remoto: `63551be`.
 
@@ -108,11 +107,11 @@ dispositivo debe volver a conectar sus cuentas.
 
 ### 009 — Reportes y artefactos
 
-- [ ] Modelo de evidencia y procedencia.
-- [ ] Reportes por tarea, SEO, rendimiento y cambios.
-- [ ] Markdown, JSON y HTML; PDF opcional.
-- [ ] Vinculos a archivos, pruebas, commits y decisiones.
-- [ ] Exportacion local sin secretos.
+- [x] Modelo de evidencia y procedencia.
+- [x] Reportes por tarea, SEO, rendimiento y cambios.
+- [x] Markdown, JSON y HTML; PDF diferido.
+- [x] Vinculos a archivos, pruebas, commits y decisiones.
+- [x] Exportacion local sin secretos.
 
 ### 010 — Empaquetado y recuperacion
 

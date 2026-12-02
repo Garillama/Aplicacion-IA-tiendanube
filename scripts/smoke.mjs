@@ -43,6 +43,7 @@ let ubersuggestConnectionId;
 let figmaConnectionId;
 let qualityBeforeId;
 let qualityAfterId;
+let reportId;
 const orchestrationRunIds = new Set();
 
 async function gitSnapshot() {
@@ -363,6 +364,30 @@ try {
   assert(qualityComparison.response.status === 201, "No se compararon auditorias equivalentes");
   assert(qualityComparison.payload.comparison.result.metricDeltas.find((metric) => metric.name === "lcp")?.delta === -1500, "Delta LCP incorrecto");
   assert(qualityComparison.payload.comparison.result.inpFromTbt === false, "Comparacion confundio TBT con INP");
+
+  const qualityReport = await json(await fetch(`${baseUrl}/v1/reports`, {
+    method: "POST", headers: jsonHeaders,
+    body: JSON.stringify({ sourceKind: "quality", sourceId: qualityBeforeId, title: "Reporte smoke de calidad" })
+  }));
+  assert(qualityReport.response.status === 201, "No se creo reporte de calidad");
+  reportId = qualityReport.payload.report.id;
+  assert(qualityReport.payload.artifacts.length === 3, "El reporte no genero tres artefactos");
+  assert(!JSON.stringify(qualityReport.payload).includes(temporarySecret), "El reporte expuso un secreto de la fuente");
+  for (const format of ["json", "markdown", "html"]) {
+    const artifact = await fetch(`${baseUrl}/v1/reports/${reportId}/artifacts/${format}`, { headers: authHeaders });
+    const contents = await artifact.text();
+    assert(artifact.status === 200, `No se descargo artefacto ${format}`);
+    assert(!contents.includes(temporarySecret), `Artefacto ${format} expuso secreto`);
+    assert(artifact.headers.get("x-content-type-options") === "nosniff", `Artefacto ${format} sin nosniff`);
+    if (format === "html") {
+      assert(contents.includes("Content-Security-Policy"), "HTML sin CSP");
+      assert(!contents.includes("<script"), "HTML contiene script activo");
+    }
+  }
+  const reportDetail = await json(await fetch(`${baseUrl}/v1/reports/${reportId}`, { headers: authHeaders }));
+  assert(reportDetail.response.ok && reportDetail.payload.artifacts.length === 3, "Manifiesto de reporte incompleto");
+  await fetch(`${baseUrl}/v1/reports/${reportId}`, { method: "DELETE", headers: authHeaders });
+  reportId = undefined;
   await fetch(`${baseUrl}/v1/quality/audits/${qualityBeforeId}`, { method: "DELETE", headers: authHeaders });
   qualityBeforeId = undefined;
   await fetch(`${baseUrl}/v1/quality/audits/${qualityAfterId}`, { method: "DELETE", headers: authHeaders });
@@ -604,6 +629,15 @@ try {
   }
   assert(task?.status === "completed", `La tarea termino con estado ${task?.status ?? "desconocido"}`);
   assert(task.events.some((event) => event.event_type === "completed"), "Falta evento completed");
+  const taskReport = await json(await fetch(`${baseUrl}/v1/reports`, {
+    method: "POST", headers: jsonHeaders,
+    body: JSON.stringify({ sourceKind: "task", sourceId: taskId })
+  }));
+  assert(taskReport.response.status === 201, "No se creo reporte de tarea");
+  reportId = taskReport.payload.report.id;
+  assert(!JSON.stringify(taskReport.payload).includes("acceptedInput"), "El reporte copio salida arbitraria de tarea");
+  await fetch(`${baseUrl}/v1/reports/${reportId}`, { method: "DELETE", headers: authHeaders });
+  reportId = undefined;
   const deletedTask = await fetch(`${baseUrl}/v1/tasks/${taskId}`, { method: "DELETE", headers: authHeaders });
   assert(deletedTask.status === 204, "No se limpio la tarea temporal");
   taskId = undefined;
@@ -626,6 +660,7 @@ try {
       "ubersuggest-official-mcp-session",
       "figma-oauth-pkce-minimal-scope",
       "performance-quality-comparison",
+      "reports-artifacts-provenance",
       "secret-free-export",
       "read-only-git-project",
       "isolated-git-workspace",
@@ -656,6 +691,9 @@ try {
   }
   if (qualityAfterId) {
     await fetch(`${baseUrl}/v1/quality/audits/${qualityAfterId}`, { method: "DELETE", headers: authHeaders });
+  }
+  if (reportId) {
+    await fetch(`${baseUrl}/v1/reports/${reportId}`, { method: "DELETE", headers: authHeaders });
   }
   if (taskId) {
     await fetch(`${baseUrl}/v1/tasks/${taskId}`, { method: "DELETE", headers: authHeaders });

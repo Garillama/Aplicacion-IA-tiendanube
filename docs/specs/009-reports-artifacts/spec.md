@@ -1,6 +1,6 @@
 # Especificacion 009 — Reportes y artefactos
 
-Estado: activa
+Estado: completada
 
 ## Resultado esperado
 

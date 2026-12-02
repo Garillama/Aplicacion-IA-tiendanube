@@ -87,7 +87,7 @@ export const agents = [
   { id: "performance", name: "Rendimiento y calidad", capabilities: ["performance.audit", "network.inspect", "accessibility.audit", "responsive.audit", "quality.compare"], tools: ["context.read", "performance.inspect", "qa.inspect"] },
   { id: "figma", name: "Figma a Tiendanube", capabilities: ["figma.read", "design-context.extract", "storefront.propose"], tools: ["context.read", "figma.inspect", "workspace.propose"] },
   { id: "reviewer", name: "Revisor", capabilities: ["diff.read", "qa.review"], tools: ["context.read", "diff.inspect", "qa.inspect"] },
-  { id: "reporter", name: "Reportes", capabilities: ["reports.create", "artifacts.write"], tools: ["context.read", "run.summarize", "report.propose"] }
+  { id: "reporter", name: "Reportes", capabilities: ["reports.create", "reports.read", "artifacts.write", "artifacts.download"], tools: ["context.read", "run.summarize", "report.propose"] }
 ] as const;
 
 export const tools = [

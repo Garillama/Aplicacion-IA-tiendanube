@@ -56,6 +56,13 @@ import {
   type QualityProfile,
   type ResponsiveViewportInput
 } from "./quality-engine.js";
+import { ReportArtifactStore, type ReportFormat } from "./report-artifacts.js";
+import {
+  createReportDocument,
+  renderReportArtifacts,
+  reportSourceKinds
+} from "./report-engine.js";
+import { loadReportSnapshot, ReportSourceError } from "./report-source.js";
 
 const createConnectionSchema = z.object({
   provider: z.string().min(1),
@@ -248,6 +255,13 @@ const createQualityAuditSchema = z.object({
   viewports: z.array(responsiveViewportSchema).max(20).default([]),
   observedAt: z.iso.datetime()
 });
+const createReportSchema = z.object({
+  sourceKind: z.enum(reportSourceKinds),
+  sourceId: z.string().uuid(),
+  title: z.string().trim().min(1).max(160).refine((value) => !/[\r\n]/u.test(value), "single_line_title_required").optional(),
+  summary: z.string().trim().min(1).max(1_000).optional()
+});
+const reportFormatSchema = z.enum(["json", "markdown", "html"]);
 
 const createTaskSchema = z.object({
   agentId: z.string().min(1),
@@ -449,6 +463,7 @@ export function createApp(config: AppConfig, database: Database) {
   const tiendanubeSyncQueue = createTiendanubeSyncQueue(config.redisUrl);
   const gitInspector = new GitInspector(config.projectsRoot, config.projectsHostRoot);
   const workspaceManager = new WorkspaceManager(config.workspacesRoot, gitInspector);
+  const reportArtifacts = new ReportArtifactStore(config.artifactsDir);
   const tiendanubeConnections = new TiendanubeConnectionService(database, vault);
 
   const serializeProject = (project: ProjectRow) => ({
@@ -2207,6 +2222,105 @@ export function createApp(config: AppConfig, database: Database) {
     return reply.code(204).send();
   });
 
+  app.get("/v1/reports", async (request) => {
+    const query = z.object({
+      sourceKind: z.enum(reportSourceKinds).optional(),
+      sourceId: z.string().uuid().optional()
+    }).parse(request.query ?? {});
+    const result = query.sourceKind && query.sourceId
+      ? await database.query(
+        `SELECT id, source_kind, source_id, report_type, title, summary, status, schema_version,
+                provenance, created_at FROM reports
+         WHERE source_kind = $1 AND source_id = $2 ORDER BY created_at DESC`, [query.sourceKind, query.sourceId])
+      : query.sourceKind
+        ? await database.query(
+          `SELECT id, source_kind, source_id, report_type, title, summary, status, schema_version,
+                  provenance, created_at FROM reports
+           WHERE source_kind = $1 ORDER BY created_at DESC`, [query.sourceKind])
+        : await database.query(
+          `SELECT id, source_kind, source_id, report_type, title, summary, status, schema_version,
+                  provenance, created_at FROM reports ORDER BY created_at DESC`);
+    return { reports: result.rows };
+  });
+
+  app.get("/v1/reports/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const [report, artifacts] = await Promise.all([
+      database.query("SELECT * FROM reports WHERE id = $1", [id]),
+      database.query(
+        "SELECT format, mime_type, relative_path, sha256, byte_size, created_at FROM report_artifacts WHERE report_id = $1 ORDER BY format", [id])
+    ]);
+    if (!report.rowCount) return reply.code(404).send({ error: "report_not_found" });
+    return { report: report.rows[0], artifacts: artifacts.rows };
+  });
+
+  app.post("/v1/reports", async (request, reply) => {
+    const body = createReportSchema.parse(request.body);
+    const source = await loadReportSnapshot(database, body.sourceKind, body.sourceId);
+    const id = randomUUID();
+    const generatedAt = new Date().toISOString();
+    const document = createReportDocument({
+      id,
+      type: body.sourceKind,
+      title: body.title ?? source.defaultTitle,
+      summary: body.summary ?? source.defaultSummary,
+      generatedAt,
+      sourceId: body.sourceId,
+      snapshot: source.snapshot
+    });
+    const manifest = await reportArtifacts.write(id, renderReportArtifacts(document));
+    const client = await database.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO reports (
+           id, task_id, report_type, title, summary, data, artifact_path,
+           source_kind, source_id, status, schema_version, provenance
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'completed', 1, $10)`,
+        [id, body.sourceKind === "task" ? body.sourceId : null, body.sourceKind, document.title,
+          document.summary, JSON.stringify(document), manifest.find((item) => item.format === "json")!.relativePath,
+          body.sourceKind, body.sourceId, JSON.stringify(document.provenance)]
+      );
+      for (const artifact of manifest) {
+        await client.query(
+          `INSERT INTO report_artifacts (id, report_id, format, mime_type, relative_path, sha256, byte_size)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [randomUUID(), id, artifact.format, artifact.mimeType, artifact.relativePath, artifact.sha256, artifact.byteSize]
+        );
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      await reportArtifacts.remove(id);
+      throw error;
+    } finally {
+      client.release();
+    }
+    return reply.code(201).send({ report: document, artifacts: manifest });
+  });
+
+  app.get("/v1/reports/:id/artifacts/:format", async (request, reply) => {
+    const params = z.object({ id: z.string().uuid(), format: reportFormatSchema }).parse(request.params);
+    const artifact = await database.query<{ mime_type: string; sha256: string }>(
+      "SELECT mime_type, sha256 FROM report_artifacts WHERE report_id = $1 AND format = $2", [params.id, params.format]
+    );
+    if (!artifact.rowCount) return reply.code(404).send({ error: "report_artifact_not_found" });
+    const file = await reportArtifacts.read(params.id, params.format as ReportFormat);
+    return reply.header("X-Content-Type-Options", "nosniff")
+      .header("ETag", `\"sha256-${artifact.rows[0]!.sha256}\"`)
+      .type(file.mimeType)
+      .send(file.contents);
+  });
+
+  app.delete("/v1/reports/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const existing = await database.query("SELECT id FROM reports WHERE id = $1", [id]);
+    if (!existing.rowCount) return reply.code(404).send({ error: "report_not_found" });
+    await reportArtifacts.remove(id);
+    await database.query("DELETE FROM reports WHERE id = $1", [id]);
+    return reply.code(204).send();
+  });
+
   app.get("/v1/export", async () => {
     const connections = await database.query(`
       SELECT provider, label, config, true AS reconnect_required
@@ -2293,6 +2407,9 @@ export function createApp(config: AppConfig, database: Database) {
     }
     if (error instanceof PlanValidationError) {
       return reply.code(400).send({ error: error.code, message: error.message });
+    }
+    if (error instanceof ReportSourceError) {
+      return reply.code(404).send({ error: error.code });
     }
     if (error instanceof TiendanubeConnectionError) {
       const status = error.code.includes("connection_not_found") ? 404 : 409;

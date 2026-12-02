@@ -195,6 +195,23 @@ bajo un perfil equivalente, no prueba de causalidad. Este hito ingiere y analiza
 evidencia: la captura real con navegador y una tienda requiere configurar y
 autorizar ese entorno por separado.
 
+## Reportes y artefactos
+
+Los reportes locales pueden tomar como fuente una tarea, auditoria SEO,
+auditoria de calidad, workspace Git, orquestacion, inspeccion Figma o propuesta
+Tiendanube. Cada fuente se reduce mediante una proyeccion permitida: se conservan
+estado, conteos, metricas, decisiones, hashes y limitaciones, pero se omiten
+prompts, respuestas arbitrarias, payloads comerciales, HTML, solicitudes de red,
+tokens y evidencia externa cruda.
+
+Cada reporte produce JSON, Markdown y HTML estatico bajo
+`ARTIFACTS_DIR/reports/<uuid>`. El manifiesto registra MIME, bytes y SHA-256; las
+descargas requieren la sesion local y validan que la ruta permanezca dentro del
+almacenamiento privado. El HTML escapa contenido, no carga scripts ni recursos
+remotos y aplica una politica CSP. El borrado elimina solo el directorio derivado
+del UUID y su metadata. PDF, enlaces publicos y almacenamiento cloud quedan fuera
+de este hito.
+
 ## Servicios
 
 - `api`: configuracion, conexiones, catalogo, tareas y exportacion segura.
@@ -212,9 +229,9 @@ solo se ejecutan al conectar una cuenta local.
 
 La base implementa infraestructura local, secretos cifrados, proyectos/worktrees
 Git, orquestacion DAG, Tiendanube, auditoria SEO, Search Console readonly, el
-puerto MCP oficial de Ubersuggest, contexto Figma para propuestas Ipanema y el
-motor de rendimiento y calidad. Las operaciones reales solo ocurren cuando el
-usuario conecta sus cuentas; el QA no usa credenciales ni modifica servicios
-externos. Reportes finales, interfaz de escritorio y la ejecucion real de OpenAI
-siguen pendientes.
+puerto MCP oficial de Ubersuggest, contexto Figma para propuestas Ipanema, el
+motor de rendimiento y calidad y reportes locales verificables. Las operaciones
+reales solo ocurren cuando el usuario conecta sus cuentas; el QA no usa
+credenciales ni modifica servicios externos. Empaquetado, interfaz de escritorio
+y la ejecucion real de OpenAI siguen pendientes.
 

@@ -8,27 +8,34 @@
 
 ## Motor y almacenamiento
 
-- [ ] Implementar modelo, redaccion y renderizadores.
-- [ ] Implementar escritura atomica, hashes y confinamiento de rutas.
-- [ ] Implementar proyecciones permitidas por fuente.
+- [x] Implementar modelo, redaccion y renderizadores.
+- [x] Implementar escritura atomica, hashes y confinamiento de rutas.
+- [x] Implementar proyecciones permitidas por fuente.
 
 ## Persistencia y API
 
-- [ ] Crear migracion 0009 y manifiesto de artefactos.
-- [ ] Crear/listar/consultar/descargar/eliminar reportes.
-- [ ] Integrar catalogo y exportacion local segura.
+- [x] Crear migracion 0009 y manifiesto de artefactos.
+- [x] Crear/listar/consultar/descargar/eliminar reportes.
+- [x] Integrar catalogo y exportacion local segura.
 
 ## Verificacion
 
-- [ ] Probar motor y rutas sin red externa.
-- [ ] Aprobar check, pruebas, build, migracion limpia y smoke.
-- [ ] Verificar cero secretos, traversal, contenido activo y residuos.
+- [x] Probar motor y rutas sin red externa.
+- [x] Aprobar check, pruebas, build, migracion limpia y smoke.
+- [x] Verificar cero secretos, traversal, contenido activo y residuos.
 
 ## Cierre
 
-- [ ] Actualizar README y `docs/STATUS.md`.
+- [x] Actualizar README y `docs/STATUS.md`.
 - [ ] Commit y push a `origin/main`.
 
 ## Evidencia
 
-Pendiente de implementacion.
+- `pnpm check`: aprobado.
+- `pnpm test`: 63 pruebas aprobadas en 16 archivos.
+- `pnpm build`: aprobado.
+- Migraciones 0001–0009: aprobadas desde una base vacia; `reports` y
+  `report_artifacts` presentes.
+- `pnpm smoke`: aprobado en Docker con creacion, manifiesto, descarga de JSON,
+  Markdown y HTML, CSP, `nosniff`, privacidad y borrado.
+- Sin red externa, navegador, cuentas ni tiendas reales.
