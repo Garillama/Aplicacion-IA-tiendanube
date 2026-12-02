@@ -85,6 +85,13 @@ export function createApp(config: AppConfig, database: Database) {
     return reply.code(201).send(result.rows[0]);
   });
 
+  app.delete("/v1/connections/:id", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await database.query("DELETE FROM connections WHERE id = $1 RETURNING id", [id]);
+    if (!result.rowCount) return reply.code(404).send({ error: "connection_not_found" });
+    return reply.code(204).send();
+  });
+
   app.get("/v1/export", async () => {
     const connections = await database.query(`
       SELECT provider, label, config, true AS reconnect_required

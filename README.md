@@ -50,10 +50,11 @@ pnpm dev:down
 - `db`: PostgreSQL para estado persistente local.
 - `redis`: cola y coordinacion temporal.
 
-Solo `api` publica un puerto, enlazado a `127.0.0.1:4310`. La red de Docker se
-marca como interna, por lo que los contenedores no tienen una ruta directa hacia
-Internet. Los conectores que necesiten Internet se habilitaran de forma explicita
-y con permisos por herramienta en una fase posterior.
+Solo `api` publica un puerto, enlazado a `127.0.0.1:4310`. PostgreSQL, Redis y el
+worker permanecen en la red interna sin puertos publicados. La API tambien usa
+un puente local para hacer efectivo el enlace al loopback del anfitrion. Los
+conectores que necesiten salida a Internet se habilitaran de forma explicita y
+con permisos por herramienta en una fase posterior.
 
 ## Estado del producto
 

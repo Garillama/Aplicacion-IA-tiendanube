@@ -3,45 +3,45 @@
 ## Especificacion y estructura
 
 - [x] Registrar especificacion, plan y tareas.
-- [~] Crear workspace pnpm y paquete backend.
-- [~] Documentar inicio local y politica de privacidad.
+- [x] Crear workspace pnpm y paquete backend.
+- [x] Documentar inicio local y politica de privacidad.
 
 ## Infraestructura
 
-- [~] Configurar PostgreSQL y Redis en red interna.
-- [~] Enlazar API solo a `127.0.0.1`.
-- [~] Crear volumen local de artefactos.
-- [~] Crear generador idempotente de `.env.local`.
+- [x] Configurar PostgreSQL y Redis en red interna.
+- [x] Enlazar API solo a `127.0.0.1`.
+- [x] Crear volumen local de artefactos.
+- [x] Crear generador idempotente de `.env.local`.
 
 ## Backend
 
-- [~] Cargar y validar configuracion.
-- [~] Ejecutar migraciones SQL idempotentes.
-- [~] Proteger rutas `/v1/*` con token local.
-- [~] Implementar catalogo de conectores y agentes.
-- [~] Implementar registro/listado de conexiones.
-- [~] Cifrar secretos con contexto por conexion.
-- [~] Implementar exportacion sin secretos.
-- [~] Implementar tareas, cola, worker, timeout y eventos.
+- [x] Cargar y validar configuracion.
+- [x] Ejecutar migraciones SQL idempotentes.
+- [x] Proteger rutas `/v1/*` con token local.
+- [x] Implementar catalogo de conectores y agentes.
+- [x] Implementar registro/listado de conexiones.
+- [x] Cifrar secretos con contexto por conexion.
+- [x] Implementar exportacion sin secretos.
+- [x] Implementar tareas, cola, worker, timeout y eventos.
 
 ## Verificacion pendiente
 
-- [ ] Instalar dependencias y generar `pnpm-lock.yaml`.
-- [ ] Corregir todos los errores de `pnpm check`.
-- [ ] Aprobar pruebas de `pnpm test`.
-- [ ] Aprobar compilacion de `pnpm build`.
-- [ ] Validar `docker compose config`.
-- [ ] Ejecutar servicios y comprobar salud.
-- [ ] Verificar rechazo sin token y acceso con token.
-- [ ] Guardar/listar conexion sin fuga de secretos.
-- [ ] Procesar tarea de comprobacion y revisar eventos.
-- [ ] Confirmar puertos publicados y aislamiento de red.
-- [ ] Revisar `git diff` y ausencia de secretos.
+- [x] Instalar dependencias y generar `pnpm-lock.yaml`.
+- [x] Corregir todos los errores de `pnpm check`.
+- [x] Aprobar pruebas de `pnpm test`.
+- [x] Aprobar compilacion de `pnpm build`.
+- [x] Validar `docker compose config`.
+- [x] Ejecutar servicios y comprobar salud.
+- [x] Verificar rechazo sin token y acceso con token.
+- [x] Guardar/listar conexion sin fuga de secretos.
+- [x] Procesar tarea de comprobacion y revisar eventos.
+- [x] Confirmar puertos publicados y aislamiento de red.
+- [x] Revisar `git diff` y ausencia de secretos.
 
 ## Cierre
 
-- [ ] Actualizar evidencia en este archivo y `docs/STATUS.md`.
-- [ ] Crear primer commit.
+- [x] Actualizar evidencia en este archivo y `docs/STATUS.md`.
+- [ ] Crear commit de cierre.
 - [ ] Hacer push a `origin/main`.
 
 ## Evidencia
@@ -56,5 +56,12 @@
   `ioredis`. Dependencia declarada para repetir el mismo QA.
 - Reconstruccion posterior a `ioredis`: interrumpida por pausa solicitada; no se
   acepta ni se rechaza hasta inspeccionar contenedores y logs al reanudar.
-- Smoke test posterior a la correccion: pendiente.
+- Al reanudar, los cuatro contenedores estaban estables y sin errores, pero la
+  red exclusivamente interna impedia hacer efectivo el puerto loopback. Se
+  agrego un puente local solo a la API; DB, Redis y worker siguen internos.
+- `pnpm smoke`: aprobado dos veces el 2026-12-02; valida salud, autenticacion
+  local, conexion cifrada, exportacion sin secretos y tarea asincrona completa.
+- Limpieza del smoke: `0` conexiones temporales restantes.
+- Puertos efectivos: API `127.0.0.1:4310`; DB, Redis y worker sin publicaciones.
+- Escaneo de valores de `.env.local` en archivos versionados: `secret-leaks=none`.
 

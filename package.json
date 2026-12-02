@@ -7,6 +7,7 @@
     "build": "pnpm --filter @app/backend build",
     "check": "pnpm --filter @app/backend check",
     "test": "pnpm --filter @app/backend test",
+    "smoke": "node scripts/smoke.mjs",
     "local:init": "node scripts/init-local-env.mjs",
     "dev:up": "docker compose --env-file .env.local up --build",
     "dev:down": "docker compose --env-file .env.local down",

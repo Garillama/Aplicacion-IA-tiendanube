@@ -1,6 +1,6 @@
 # Estado y continuidad
 
-Actualizado: 2026-12-01
+Actualizado: 2026-12-02
 
 ## Objetivo vigente
 
@@ -11,18 +11,15 @@ dispositivo debe volver a conectar sus cuentas.
 ## Punto actual
 
 - Hito activo: `001-local-first-foundation`.
-- Estado: pausado por solicitud del usuario durante el QA de Docker.
-- Rama: `main` (repositorio aun sin primer commit).
-- Ultimo punto verificado: dependencias instaladas; tipos, prueba unitaria,
-  compilacion y configuracion de Compose pasan. Se corrigieron dos fallos de
-  arranque: ejecucion runtime mediante pnpm y ausencia de `ioredis`.
-- Tarea activa: pausada durante la reconstruccion de contenedores posterior a
-  la segunda correccion. El estado final de esa reconstruccion no esta verificado.
-- Siguiente accion exacta: inspeccionar `docker compose ps` y los logs de API y
-  worker; si la reconstruccion no termino, repetir `docker compose --env-file
-  .env.local up --build -d`; despues ejecutar el smoke test completo.
-- Bloqueos: ninguno tecnico conocido; pausa solicitada por el usuario.
-- Ultimo commit remoto: ninguno.
+- Estado: implementacion y QA aprobados; cierre Git en curso.
+- Rama: `main`, siguiendo `origin/main`.
+- Ultimo punto verificado: check, prueba unitaria, build, Compose y smoke test
+  completo aprobados. Solo la API publica `127.0.0.1:4310`; DB, Redis y worker
+  no publican puertos. El escaneo de archivos versionados no encontro secretos.
+- Tarea activa: registrar cierre, commit y push del hito 001.
+- Siguiente accion exacta: revisar diff final, crear commit y hacer push a `origin/main`.
+- Bloqueos: ninguno.
+- Ultimo commit remoto: `dd4e5a4`.
 
 ## Hoja de ruta
 
@@ -34,14 +31,14 @@ dispositivo debe volver a conectar sus cuentas.
 
 ### 001 — Base local y privacidad
 
-- [~] Monolito modular TypeScript con API y worker.
-- [~] PostgreSQL y Redis en red interna de Docker.
-- [~] API enlazada exclusivamente a `127.0.0.1`.
-- [~] Sesion local y cifrado de secretos.
-- [~] Tareas con timeout predeterminado de 10 minutos.
-- [~] Exportacion de configuracion sin credenciales.
-- [ ] Compilacion, pruebas y smoke test en Docker.
-- [ ] Primer commit y push remoto.
+- [x] Monolito modular TypeScript con API y worker.
+- [x] PostgreSQL y Redis en red interna de Docker.
+- [x] API enlazada exclusivamente a `127.0.0.1`.
+- [x] Sesion local y cifrado de secretos.
+- [x] Tareas con timeout predeterminado de 10 minutos.
+- [x] Exportacion de configuracion sin credenciales.
+- [x] Compilacion, pruebas y smoke test en Docker.
+- [~] Commit y push de cierre.
 
 ### 002 — Interfaz de escritorio
 

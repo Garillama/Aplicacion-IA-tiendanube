@@ -51,7 +51,7 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
-    networks: [internal]
+    networks: [internal, local_access]
 
   worker:
     build:
@@ -76,6 +76,8 @@ services:
 networks:
   internal:
     internal: true
+  local_access:
+    driver: bridge
 
 volumes:
   postgres_data:
