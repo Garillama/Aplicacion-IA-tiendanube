@@ -10,16 +10,16 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `002-project-workspaces`.
-- Estado: implementacion y QA del hito 002 aprobados; cierre Git en curso.
+- Hito activo: siguiente `003-git-worktree-isolation`, pendiente de especificar.
+- Estado: hito 002 completo y publicado.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 4 pruebas, build y smoke del hito 002 aprobados.
   La raiz de proyectos esta montada read-only, la inspeccion no modifica Git,
   la exportacion omite rutas y no quedan registros temporales ni secretos.
-- Tarea activa: registrar evidencia, commit y push del hito 002.
-- Siguiente accion exacta: revisar diff final, crear commit y hacer push a `origin/main`.
+- Tarea activa: preparar especificacion SDD de ramas, worktrees y aislamiento.
+- Siguiente accion exacta: definir permisos, ciclo de vida y reversion del hito 003 antes de implementarlo.
 - Bloqueos: ninguno.
-- Ultimo commit remoto: `a7ccba4`.
+- Ultimo commit funcional remoto: `fed1738`.
 
 ## Hoja de ruta
 

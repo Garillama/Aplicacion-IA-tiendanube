@@ -33,7 +33,7 @@
 - [x] Confirmar que HEAD, indice y worktree no cambian por la inspeccion.
 - [x] Revisar diff y ausencia de secretos/rutas personales.
 - [x] Actualizar `docs/STATUS.md` y evidencia.
-- [ ] Commit y push a `origin/main`.
+- [x] Commit y push a `origin/main` (`fed1738`).
 
 ## Evidencia
 
