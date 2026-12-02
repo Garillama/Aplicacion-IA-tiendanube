@@ -1,6 +1,6 @@
 # Especificacion 012 — Endurecimiento tras auditoria
 
-Estado: implementada; verificacion local y smoke Docker aprobados, sin commit
+Estado: completada; verificacion local, smoke Docker, revision y publicacion aprobados
 
 ## Problema
 

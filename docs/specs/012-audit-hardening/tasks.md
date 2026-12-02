@@ -14,6 +14,6 @@
 - [x] `pnpm check` y `pnpm test` aprobados (80 backend, 7 desktop, 3 Rust).
 - [x] `pnpm smoke` aprobado con imagen reconstruida, PostgreSQL y Redis reales
   (23 comprobaciones; API y worker arrancaron juntos).
-- [ ] Revision del coordinador, commit y push.
+- [x] Revision del coordinador, commit y push.
 - [ ] Repetir el arranque concurrente sobre una base completamente vacia.
 - [ ] UI: detalle y aprobacion por paso de ejecuciones.
