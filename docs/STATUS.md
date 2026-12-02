@@ -22,7 +22,7 @@ dispositivo debe volver a conectar sus cuentas.
 - Siguiente accion exacta: definir captura de red, presupuesto de rendimiento y
   evidencia antes/despues sin confundir laboratorio con datos de campo.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `ae64a8e`.
+- Ultimo commit funcional remoto: `a0a1551`.
 
 ## Hoja de ruta
 
