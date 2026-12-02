@@ -22,7 +22,7 @@ dispositivo debe volver a conectar sus cuentas.
 - Siguiente accion exacta: elegir el siguiente flujo funcional desde la interfaz
   o preparar un instalador Linux cuando el propietario lo solicite.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `1e15c15`.
+- Ultimo commit funcional remoto: `8408b4d`.
 
 ## Hoja de ruta
 
