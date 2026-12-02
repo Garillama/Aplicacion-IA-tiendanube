@@ -10,17 +10,17 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: `011-interfaz-escritorio` pendiente de especificacion.
-- Estado: hito 010 completado; sigue la interfaz de escritorio.
+- Hito activo: `011-interfaz-escritorio` en implementacion.
+- Estado: especificacion y arquitectura aprobadas; sigue la base Tauri/React.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: doctor, check, 70 pruebas, build, migraciones
   0001–0010 desde base vacia y smoke Docker aprobados. La recuperacion portable
   excluye secretos/rutas, importa recursos apagados, exige reseleccionar Git y
   admite backup scrypt + AES-256-GCM. QA no uso cuentas, tiendas ni publicacion;
   PowerShell requiere prueba posterior en Windows real.
-- Tarea activa: ninguna; hito 010 cerrado.
-- Siguiente accion exacta: especificar arquitectura y flujos del hito 011 con
-  Tauri, React y TypeScript sobre la API loopback existente.
+- Tarea activa: crear paquete React/Vite, shell Tauri y puente loopback.
+- Siguiente accion exacta: fijar dependencias e implementar `apps/desktop` sin
+  exponer el token de sesion al frontend.
 - Bloqueos: ninguno.
 - Ultimo commit funcional remoto: `17f45e0`.
 
