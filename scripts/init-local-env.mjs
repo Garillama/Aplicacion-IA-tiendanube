@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { access, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 const target = resolve(process.cwd(), ".env.local");
+const projectsRoot = dirname(process.cwd());
 
 try {
   await access(target, constants.F_OK);
@@ -21,6 +22,8 @@ try {
     `DATABASE_URL=postgresql://local_app:${postgresPassword}@db:5432/local_app`,
     "REDIS_URL=redis://redis:6379",
     "ARTIFACTS_DIR=/data/artifacts",
+    `PROJECTS_ROOT_HOST=${projectsRoot}`,
+    "PROJECTS_ROOT=/workspace",
     "TASK_TIMEOUT_MS=600000",
     `LOCAL_SESSION_TOKEN=${sessionToken}`,
     `LOCAL_ENCRYPTION_KEY=${encryptionKey}`,

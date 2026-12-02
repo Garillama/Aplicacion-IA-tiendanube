@@ -7,6 +7,8 @@ const environmentSchema = z.object({
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().url(),
   ARTIFACTS_DIR: z.string().default(".local/artifacts"),
+  PROJECTS_ROOT_HOST: z.string().min(1),
+  PROJECTS_ROOT: z.string().min(1).default("/workspace"),
   TASK_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(600_000),
   LOCAL_SESSION_TOKEN: z.string().min(32),
   LOCAL_ENCRYPTION_KEY: z.string().min(40)
@@ -19,6 +21,8 @@ export type AppConfig = {
   databaseUrl: string;
   redisUrl: string;
   artifactsDir: string;
+  projectsHostRoot: string;
+  projectsRoot: string;
   taskTimeoutMs: number;
   localSessionToken: string;
   localEncryptionKey: Buffer;
@@ -39,6 +43,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     databaseUrl: parsed.DATABASE_URL,
     redisUrl: parsed.REDIS_URL,
     artifactsDir: parsed.ARTIFACTS_DIR,
+    projectsHostRoot: parsed.PROJECTS_ROOT_HOST,
+    projectsRoot: parsed.PROJECTS_ROOT,
     taskTimeoutMs: parsed.TASK_TIMEOUT_MS,
     localSessionToken: parsed.LOCAL_SESSION_TOKEN,
     localEncryptionKey: encryptionKey

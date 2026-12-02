@@ -11,15 +11,15 @@ dispositivo debe volver a conectar sus cuentas.
 ## Punto actual
 
 - Hito activo: `002-project-workspaces`.
-- Estado: hito 001 completo; especificacion del hito 002 en preparacion.
+- Estado: implementacion y QA del hito 002 aprobados; cierre Git en curso.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: hito 001 publicado; check, prueba unitaria, build, Compose y smoke test
-  completo aprobados. Solo la API publica `127.0.0.1:4310`; DB, Redis y worker
-  no publican puertos. El escaneo de archivos versionados no encontro secretos.
-- Tarea activa: especificar registro de proyectos locales y observacion segura de Git.
-- Siguiente accion exacta: aprobar la especificacion 002 y comenzar por la migracion de proyectos.
+- Ultimo punto verificado: check, 4 pruebas, build y smoke del hito 002 aprobados.
+  La raiz de proyectos esta montada read-only, la inspeccion no modifica Git,
+  la exportacion omite rutas y no quedan registros temporales ni secretos.
+- Tarea activa: registrar evidencia, commit y push del hito 002.
+- Siguiente accion exacta: revisar diff final, crear commit y hacer push a `origin/main`.
 - Bloqueos: ninguno.
-- Ultimo commit remoto: `cd60ebd`.
+- Ultimo commit remoto: `a7ccba4`.
 
 ## Hoja de ruta
 
@@ -42,11 +42,11 @@ dispositivo debe volver a conectar sus cuentas.
 
 ### 002 — Proyectos locales y estado Git
 
-- [ ] Registro de proyectos locales con rutas por dispositivo.
-- [ ] Validacion de repositorios y remotos Git.
-- [ ] Estado, rama y cambios sin mutar el repositorio.
-- [ ] Exportacion sin rutas personales.
-- [ ] Pruebas con repositorios temporales.
+- [x] Registro de proyectos locales con rutas por dispositivo.
+- [x] Validacion de repositorios y remotos Git.
+- [x] Estado, rama y cambios sin mutar el repositorio.
+- [x] Exportacion sin rutas personales.
+- [x] Pruebas con repositorios temporales.
 
 ### 003 — Git, worktrees y aislamiento
 

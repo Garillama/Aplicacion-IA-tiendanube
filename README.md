@@ -43,6 +43,20 @@ Para detener el entorno:
 pnpm dev:down
 ```
 
+## Proyectos locales
+
+`pnpm local:init` configura inicialmente `PROJECTS_ROOT_HOST` con la carpeta
+superior al repositorio de la aplicacion. Puedes cambiarla en `.env.local` para
+abarcar la carpeta donde conservas tus repositorios. Al modificarla, recrea la
+API con `pnpm dev:up`.
+
+La raiz se monta como `/workspace` en modo de solo lectura. El backend guarda
+solamente la ruta relativa a esa raiz y la exportacion portable omite todas las
+rutas locales. En otra computadora se debe seleccionar nuevamente la carpeta.
+
+La inspeccion Git usa comandos de solo lectura, sin shell y con locks opcionales
+desactivados. Este hito no permite checkout, commit, pull, push ni worktrees.
+
 ## Servicios
 
 - `api`: configuracion, conexiones, catalogo, tareas y exportacion segura.
@@ -58,8 +72,9 @@ con permisos por herramienta en una fase posterior.
 
 ## Estado del producto
 
-Este primer hito implementa la infraestructura local, el catalogo de conectores y
-agentes, almacenamiento cifrado de secretos, exportacion sin credenciales y cola
-de tareas. Los adaptadores OAuth/API de Tiendanube, Search Console, Figma,
-Ubersuggest y proveedores de IA todavia no ejecutan operaciones externas.
+La base implementa infraestructura local, catalogo de conectores y agentes,
+almacenamiento cifrado de secretos, exportacion sin credenciales, cola de tareas
+y registro/inspeccion de proyectos Git en modo de solo lectura. Los adaptadores
+OAuth/API de Tiendanube, Search Console, Figma, Ubersuggest y proveedores de IA
+todavia no ejecutan operaciones externas.
 
