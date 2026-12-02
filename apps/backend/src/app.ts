@@ -9,6 +9,7 @@ import { SecretVault } from "./security/secret-vault.js";
 import { createOrchestrationQueue, createTaskQueue, createTiendanubeSyncQueue } from "./queue.js";
 import { PlanValidationError, validatePlan } from "./orchestration-plan.js";
 import { WorkspaceError, WorkspaceManager, validateAllowedPath } from "./workspace-manager.js";
+import { buildWorkspaceReviewPayload } from "./workspace-review.js";
 import { TiendanubeApiError } from "./tiendanube-client.js";
 import {
   TiendanubeConnectionError,
@@ -2149,6 +2150,24 @@ export function createApp(config: AppConfig, database: Database) {
     );
     if (!updated.rowCount) return reply.code(409).send({ error: "workspace_state_conflict" });
     return { workspace: serializeWorkspace(updated.rows[0]!), review };
+  });
+
+  // Lectura de evidencia para la aprobacion humana. Solo acepta el UUID de un workspace
+  // registrado y delega en WorkspaceManager, por lo que nunca recibe rutas del cliente.
+  app.get("/v1/workspaces/:id/review", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const workspace = await findWorkspace(id);
+    if (!workspace) return reply.code(404).send({ error: "workspace_not_found" });
+    if (workspace.status !== "review") {
+      return reply.code(409).send({ error: "workspace_state_conflict", status: workspace.status });
+    }
+    const review = await workspaceManager.prepareReview(id, workspace.allowed_paths);
+    return buildWorkspaceReviewPayload({
+      workspaceId: id,
+      status: workspace.status,
+      storedReviewHash: workspace.review_hash,
+      review
+    });
   });
 
   app.post("/v1/workspaces/:id/approve", async (request, reply) => {

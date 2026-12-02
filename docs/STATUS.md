@@ -10,7 +10,7 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: ninguno; hito 011 completado.
+- Hito activo: 012 (endurecimiento tras auditoria); implementado, pendiente de revision, commit y push.
 - Estado: interfaz React y shell Tauri compilados y verificados en Linux.
 - Rama: `main`, siguiendo `origin/main`.
 - Ultimo punto verificado: check, 70 pruebas backend + 5 desktop + 3 Rust, build
@@ -18,8 +18,8 @@ dispositivo debe volver a conectar sus cuentas.
   real y QA visual Firefox en 1360×850 y 360×800. El frontend no almacena
   secretos; el puente Rust limita metodo, ruta, tamano y destino loopback. QA no
   uso cuentas, tiendas ni publicacion.
-- Tarea activa: ninguna; hoja de ruta inicial cerrada.
-- Siguiente accion exacta: elegir el siguiente flujo funcional desde la interfaz
+- Tarea activa: 012 — tres hallazgos High corregidos en el arbol de trabajo (sin commit): WorkView sobre `/v1/orchestration-runs` con revision de diff previa a aprobar, lock de migraciones y cota de iteraciones derivada. Verificado con `pnpm check`, `pnpm test` (80 backend, 7 desktop, 3 Rust) y `pnpm smoke` contra API, worker, PostgreSQL y Redis reconstruidos (23 comprobaciones).
+- Siguiente accion exacta: confirmar, hacer commit y push del hito 012; despues elegir el siguiente flujo funcional desde la interfaz
   o preparar un instalador Linux cuando el propietario lo solicite.
 - Bloqueos: ninguno.
 - Ultimo commit funcional remoto: `8408b4d`.
@@ -128,6 +128,15 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Workspace de tareas/chat.
 - [x] Panel de agentes, eventos, permisos y conexiones.
 - [x] Diff, aprobacion y reportes.
+
+### 012 — Endurecimiento tras auditoria
+
+- [x] WorkView sobre `/v1/orchestration-runs` y diff real antes de aprobar.
+- [x] Advisory lock de sesion en `runMigrations`.
+- [x] Cota de iteraciones derivada (50 pasos x 5 intentos).
+- [ ] Revision, commit y push del coordinador.
+- [x] Smoke Docker con PostgreSQL real y arranque conjunto de API/worker.
+- [ ] Repetir la carrera sobre una base completamente vacia; detalle/aprobacion por paso en la UI.
 
 ## Decisiones vigentes
 

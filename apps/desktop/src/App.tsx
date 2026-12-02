@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { loadDashboard, type ApiClient } from "./lib/api";
-import type { DashboardData } from "./lib/types";
+import type { DashboardData, WorkspaceReview } from "./lib/types";
 
 type ViewId = "overview" | "work" | "projects" | "connections" | "agents" | "reports" | "recovery";
 type LoadState = "loading" | "ready" | "offline";
@@ -188,34 +188,78 @@ function WorkView({ api, data, projectId, onCreated }: { api: ApiClient; data: D
   const [mode, setMode] = useState("proposal");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [decision, setDecision] = useState<{ id: string; action: "approve" | "reject"; hash: string | null } | null>(null);
+  const [decision, setDecision] = useState<{ id: string; action: "approve" | "reject" } | null>(null);
+  const [review, setReview] = useState<WorkspaceReview | null>(null);
+  const [reviewState, setReviewState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const dialogRef = useRef<HTMLDivElement>(null);
   const projectName = data.projects.find((project) => project.id === projectId)?.name;
+  const profile = data.profiles.find((item) => item.enabled);
+
+  useEffect(() => { if (decision) dialogRef.current?.focus(); }, [decision]);
+
+  const openDecision = async (id: string, action: "approve" | "reject") => {
+    setError(""); setReview(null);
+    setDecision({ id, action });
+    if (action === "reject") { setReviewState("idle"); return; }
+    setReviewState("loading");
+    try {
+      setReview(await api.request<WorkspaceReview>("GET", `/v1/workspaces/${id}/review`));
+      setReviewState("ready");
+    } catch (caught) {
+      setReviewState("error");
+      setError(caught instanceof Error ? caught.message : "No se pudo cargar el diff");
+    }
+  };
+
+  const closeDecision = () => { setDecision(null); setReview(null); setReviewState("idle"); };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!objective.trim() || !projectId) return;
+    if (!objective.trim() || !projectId || !profile) return;
     setSubmitting(true); setError("");
     try {
-      await api.request("POST", "/v1/tasks", { agentId, timeoutMs: 600_000, input: { objective: objective.trim(), projectId, mode } });
+      const text = objective.trim();
+      await api.request("POST", "/v1/orchestration-runs", {
+        idempotencyKey: crypto.randomUUID(),
+        objective: text,
+        requireIndependentReview: false,
+        maxInputTokens: 200_000,
+        maxOutputTokens: 50_000,
+        steps: [{
+          key: "main",
+          agentId,
+          providerProfileId: profile.id,
+          dependsOn: [],
+          prompt: `Proyecto: ${projectId}\nModo: ${mode}\n\n${text}`,
+          tools: [],
+          requiresApproval: false,
+          maxAttempts: 2,
+          timeoutMs: 600_000
+        }]
+      });
       setObjective("");
-      onCreated("Tarea enviada con limite de 10 minutos.");
+      onCreated("Ejecucion enviada con limite de 10 minutos por paso.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "No se pudo crear la tarea");
+      setError(caught instanceof Error ? caught.message : "No se pudo crear la ejecucion");
     } finally { setSubmitting(false); }
   };
 
   const applyDecision = async () => {
     if (!decision) return;
+    if (decision.action === "approve" && (!review || review.stale)) return;
     setSubmitting(true); setError("");
     try {
-      const body = decision.action === "approve" ? { reviewHash: decision.hash } : undefined;
-      await api.request("POST", `/v1/workspaces/${decision.id}/${decision.action}`, body ?? {});
-      setDecision(null);
-      onCreated(decision.action === "approve" ? "Diff aprobado con su hash actual." : "Workspace rechazado; no se autorizo el cambio.");
+      const body = decision.action === "approve" ? { reviewHash: review!.reviewHash } : {};
+      await api.request("POST", `/v1/workspaces/${decision.id}/${decision.action}`, body);
+      const action = decision.action;
+      closeDecision();
+      onCreated(action === "approve" ? "Diff aprobado con su hash actual." : "Workspace rechazado; no se autorizo el cambio.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "No se pudo registrar la decision");
     } finally { setSubmitting(false); }
   };
+
+  const canConfirm = !submitting && (decision?.action === "reject" || (reviewState === "ready" && !!review && !review.stale));
 
   return <>
     <PageHeading eyebrow="Workspace" title="Trabajo con agentes" description="Cada tarea conserva su alcance, permisos y evidencia revisable." />
@@ -225,11 +269,29 @@ function WorkView({ api, data, projectId, onCreated }: { api: ApiClient; data: D
         <label htmlFor="objective">Objetivo</label>
         <textarea id="objective" value={objective} onChange={(event) => setObjective(event.target.value)} placeholder="Ej. revisa las paginas sin indexar y prepara un reporte con las que vale la pena corregir…" rows={6} maxLength={10_000} />
         <div className="form-row"><label>Agente<select value={agentId} onChange={(event) => setAgentId(event.target.value)}>{data.catalog.agents.map((agent) => <option value={agent.id} key={agent.id}>{agent.name}</option>)}</select></label><label>Modo<select value={mode} onChange={(event) => setMode(event.target.value)}><option value="proposal">Solo propuesta</option><option value="local-execution">Ejecucion local</option></select></label></div>
-        <div className="composer__footer"><span>Timeout: 10 minutos · Escrituras requieren aprobacion</span><button className="button button--primary" disabled={submitting || !objective.trim() || !projectId}>{submitting ? "Enviando…" : "Enviar tarea"}</button></div>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {!profile && <p className="form-error" role="status">Activa un perfil de proveedor de IA para poder enviar ejecuciones.</p>}
+        <div className="composer__footer"><span>Timeout: 10 minutos · Escrituras requieren aprobacion</span><button className="button button--primary" disabled={submitting || !objective.trim() || !projectId || !profile}>{submitting ? "Enviando…" : "Enviar tarea"}</button></div>
+        {error && !decision && <p className="form-error" role="alert">{error}</p>}
       </form>
       <section className="panel"><div className="panel__header"><div><span className="panel__eyebrow">Cola y eventos</span><h2>Ejecuciones</h2></div></div>{data.runs.length ? <ul className="run-list">{data.runs.map((run) => <li key={run.id}><div><strong>{run.objective}</strong><span>{formatDate(run.created_at)} · {run.used_input_tokens + run.used_output_tokens} tokens</span></div><StatusPill status={run.status} /></li>)}</ul> : <Empty>No hay ejecuciones orquestadas.</Empty>}</section>
-      <section className="panel approvals"><div className="panel__header"><div><span className="panel__eyebrow">Revision humana</span><h2>Diff y aprobaciones</h2></div></div>{data.workspaces.length ? <ul className="run-list">{data.workspaces.map((workspace) => <li key={workspace.id}><div><strong>{workspace.branchName}</strong><span>{workspace.reviewHash ? `Diff ${workspace.reviewHash.slice(0, 10)}` : "Diff aun no preparado"}</span></div>{workspace.status === "review" && workspace.reviewHash ? <span className="decision-actions"><button className="text-button" onClick={() => setDecision({ id: workspace.id, action: "reject", hash: workspace.reviewHash })}>Rechazar</button><button className="button button--small" onClick={() => setDecision({ id: workspace.id, action: "approve", hash: workspace.reviewHash })}>Revisar aprobacion</button></span> : <StatusPill status={workspace.status} />}</li>)}</ul> : <Empty>No hay workspaces con cambios para revisar.</Empty>}{decision && <div className="decision-confirm" role="alertdialog" aria-labelledby="decision-title" aria-describedby="decision-description"><strong id="decision-title">Confirmar {decision.action === "approve" ? "aprobacion" : "rechazo"}</strong><p id="decision-description">{decision.action === "approve" ? "Se verificara otra vez el hash del diff antes de aprobarlo. Esto no hace commit ni push." : "El workspace quedara rechazado y no podra avanzar a commit."}</p><div><button className="text-button" onClick={() => setDecision(null)}>Cancelar</button><button className="button button--small" onClick={() => void applyDecision()} disabled={submitting}>Confirmar</button></div></div>}{error && <p className="form-error" role="alert">{error}</p>}</section>
+      <section className="panel approvals"><div className="panel__header"><div><span className="panel__eyebrow">Revision humana</span><h2>Diff y aprobaciones</h2></div></div>{data.workspaces.length ? <ul className="run-list">{data.workspaces.map((workspace) => <li key={workspace.id}><div><strong>{workspace.branchName}</strong><span>{workspace.reviewHash ? `Diff ${workspace.reviewHash.slice(0, 10)}` : "Diff aun no preparado"}</span></div>{workspace.status === "review" && workspace.reviewHash ? <span className="decision-actions"><button className="text-button" onClick={() => void openDecision(workspace.id, "reject")}>Rechazar</button><button className="button button--small" onClick={() => void openDecision(workspace.id, "approve")}>Revisar aprobacion</button></span> : <StatusPill status={workspace.status} />}</li>)}</ul> : <Empty>No hay workspaces con cambios para revisar.</Empty>}
+        {decision && <div ref={dialogRef} tabIndex={-1} className="decision-confirm" role="alertdialog" aria-modal="true" aria-labelledby="decision-title" aria-describedby="decision-description" onKeyDown={(event) => { if (event.key === "Escape") closeDecision(); }}>
+          <strong id="decision-title">Confirmar {decision.action === "approve" ? "aprobacion" : "rechazo"}</strong>
+          <p id="decision-description">{decision.action === "approve" ? "Revisa los archivos y el diff. Se verificara otra vez el hash antes de aprobarlo. Esto no hace commit ni push." : "El workspace quedara rechazado y no podra avanzar a commit."}</p>
+          {decision.action === "approve" && reviewState === "loading" && <p role="status">Cargando diff real del workspace…</p>}
+          {decision.action === "approve" && review && <section className="review-evidence" aria-label="Evidencia del diff">
+            <p><strong>{review.files.length} archivo(s)</strong> · hash <code>{review.reviewHash.slice(0, 12)}</code></p>
+            <ul aria-label="Archivos modificados">{review.files.map((file) => <li key={file}><code>{file}</code></li>)}</ul>
+            {review.filesTruncated && <p role="status">Lista de archivos recortada.</p>}
+            {review.redacted && <p role="status">Se ocultaron valores con aspecto de secreto en esta vista; el hash cubre el diff completo.</p>}
+            {review.diffTruncated && <p role="status">Diff recortado para mostrarlo; el hash cubre el diff completo.</p>}
+            {review.stale && <p className="form-error" role="alert">El diff cambio despues de enviarse a revision. Vuelve a enviarlo a revision antes de aprobar.</p>}
+            <pre className="diff-view" tabIndex={0} aria-label="Diff del workspace">{review.visualDiff}</pre>
+          </section>}
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <div><button className="text-button" onClick={closeDecision}>Cancelar</button><button className="button button--small" onClick={() => void applyDecision()} disabled={!canConfirm}>Confirmar</button></div>
+        </div>}
+      </section>
     </div>
   </>;
 }

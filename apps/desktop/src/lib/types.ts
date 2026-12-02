@@ -66,6 +66,19 @@ export type Workspace = {
   updatedAt: string;
 };
 
+export type WorkspaceReview = {
+  workspaceId: string;
+  status: string;
+  reviewHash: string;
+  storedReviewHash: string | null;
+  stale: boolean;
+  files: string[];
+  filesTruncated: boolean;
+  visualDiff: string;
+  diffTruncated: boolean;
+  redacted: boolean;
+};
+
 export type Report = {
   id: string;
   source_kind: string;

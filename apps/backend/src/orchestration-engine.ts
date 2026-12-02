@@ -38,6 +38,17 @@ type ProfileRow = {
   config: Record<string, unknown>;
 };
 
+/**
+ * Cota de iteraciones del bucle de ejecucion derivada del plan. Cada iteracion
+ * puede ejecutar como maximo un intento de un paso, de modo que la suma de
+ * `max_attempts` mas un margen por paso (reclamo perdido o retorno tras una
+ * aprobacion) y dos evaluaciones terminales nunca rechaza un plan valido
+ * (hasta 50 pasos x 5 intentos) y aun detiene bucles sin progreso.
+ */
+export function executionIterationLimit(steps: ReadonlyArray<{ max_attempts: number }>): number {
+  return steps.reduce((total, step) => total + Math.max(1, step.max_attempts) + 1, 2);
+}
+
 export class OrchestrationEngine {
   constructor(private readonly database: Database) {}
 
@@ -62,7 +73,8 @@ export class OrchestrationEngine {
   }
 
   async execute(runId: string): Promise<void> {
-    for (let iteration = 0; iteration < 100; iteration += 1) {
+    let iterationLimit = Number.POSITIVE_INFINITY;
+    for (let iteration = 0; iteration < iterationLimit; iteration += 1) {
       const runResult = await this.database.query<RunRow>("SELECT * FROM orchestration_runs WHERE id = $1", [runId]);
       const run = runResult.rows[0];
       if (!run || ["completed", "failed", "cancelled", "rejected"].includes(run.status)) return;
@@ -94,6 +106,7 @@ export class OrchestrationEngine {
         [runId]
       );
       const steps = stepsResult.rows;
+      if (iterationLimit === Number.POSITIVE_INFINITY) iterationLimit = executionIterationLimit(steps);
       if (steps.some((step) => step.status === "failed")) {
         await this.database.query(
           `UPDATE orchestration_runs SET status = 'failed', finished_at = now(), updated_at = now()
