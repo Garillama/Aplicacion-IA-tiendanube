@@ -18,11 +18,11 @@ dispositivo debe volver a conectar sus cuentas.
   excluye secretos/rutas, importa recursos apagados, exige reseleccionar Git y
   admite backup scrypt + AES-256-GCM. QA no uso cuentas, tiendas ni publicacion;
   PowerShell requiere prueba posterior en Windows real.
-- Tarea activa: ninguna; cierre documental y remoto del hito 010.
+- Tarea activa: ninguna; hito 010 cerrado.
 - Siguiente accion exacta: especificar arquitectura y flujos del hito 011 con
   Tauri, React y TypeScript sobre la API loopback existente.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `c030961`.
+- Ultimo commit funcional remoto: `17f45e0`.
 
 ## Hoja de ruta
 

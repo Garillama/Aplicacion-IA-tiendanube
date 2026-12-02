@@ -34,7 +34,7 @@
 
 - [x] Documentar reconexion y plataformas.
 - [x] Actualizar README y `docs/STATUS.md`.
-- [ ] Commit y push a `origin/main`.
+- [x] Commit y push a `origin/main` (`17f45e0`).
 
 ## Evidencia
 
