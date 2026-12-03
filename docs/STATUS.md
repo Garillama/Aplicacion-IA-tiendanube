@@ -22,7 +22,7 @@ dispositivo debe volver a conectar sus cuentas.
 - Siguiente accion exacta: QA manual con una tienda autorizada y luego selector
   nativo de carpeta/recuperacion de pasos.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `50f0774`.
+- Ultimo commit funcional remoto: `e38fdb0`.
 
 ## Hoja de ruta
 

@@ -20,7 +20,7 @@
 - [x] `pnpm check`, `pnpm test`, build web/release y smoke.
 - [x] Revision semantica, responsive y teclado sobre fuente y pruebas.
 - [ ] QA visual manual del flujo conectado a una tienda real.
-- [ ] Revision final, commit y push.
+- [x] Revision final, commit y push (`e38fdb0`).
 
 ## Evidencia
 
