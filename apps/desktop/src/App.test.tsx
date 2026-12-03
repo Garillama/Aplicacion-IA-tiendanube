@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import type { ApiClient } from "./lib/api";
+import type { TiendanubeCliClient } from "./lib/tiendanube-cli";
 
 const responses: Record<string, unknown> = {
   "/v1/system/privacy": { mode: "local-only", publicApi: false },
@@ -32,6 +33,24 @@ function mockApi(workspaces: unknown[] = []) {
   return { api: { request } as unknown as ApiClient, request };
 }
 
+function mockCli() {
+  const start = vi.fn<TiendanubeCliClient["start"]>(async ({ action }) => ({
+    sessionId: `session-${action}`,
+    action,
+    running: true,
+    exitCode: null,
+    lines: [`${action} iniciado`]
+  }));
+  const cli: TiendanubeCliClient = {
+    status: vi.fn(async () => ({ installed: true, version: "2.5.1" })),
+    start,
+    poll: vi.fn<TiendanubeCliClient["poll"]>(async (sessionId) => ({ sessionId, action: "watch", running: true, exitCode: null, lines: [] })),
+    input: vi.fn(async () => undefined),
+    stop: vi.fn<TiendanubeCliClient["stop"]>(async (sessionId) => ({ sessionId, action: "watch", running: false, exitCode: null, lines: [] }))
+  };
+  return { cli, start };
+}
+
 describe("App", () => {
   it("muestra datos reales y permite navegar con controles nombrados", async () => {
     const { api } = mockApi();
@@ -40,6 +59,46 @@ describe("App", () => {
     await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
     expect(screen.getByRole("heading", { name: "Proyectos y tiendas" })).toBeInTheDocument();
     expect(screen.getByText("/workspace/mi-tienda")).toBeInTheDocument();
+  });
+
+  it("muestra Tiendanube CLI, mantiene Shopify deshabilitado y prepara pull con Theme ID", async () => {
+    const { api } = mockApi();
+    const { cli, start } = mockCli();
+    render(<App api={api} cli={cli} />);
+    await screen.findByRole("heading", { name: "Todo listo para trabajar" });
+    await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
+
+    expect(screen.getByRole("button", { name: /Shopify/u })).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "TIENDANUBE CLI" })).toBeInTheDocument();
+    expect(await screen.findByText("Detectado: 2.5.1")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Theme ID"), "14828608");
+    await userEvent.click(screen.getByRole("button", { name: "Descargar tema" }));
+
+    await waitFor(() => expect(start).toHaveBeenCalledWith({
+      action: "pull",
+      workspacePath: "/workspace/mi-tienda",
+      themeId: "14828608"
+    }));
+    expect(screen.getByRole("log")).toHaveTextContent("pull iniciado");
+  });
+
+  it("pide confirmacion antes de iniciar watch", async () => {
+    const { api } = mockApi();
+    const { cli, start } = mockCli();
+    render(<App api={api} cli={cli} />);
+    await screen.findByRole("heading", { name: "Todo listo para trabajar" });
+    await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
+    await screen.findByText("Detectado: 2.5.1");
+    await userEvent.click(screen.getByRole("button", { name: "Iniciar watch" }));
+
+    expect(screen.getByRole("alertdialog", { name: "¿Iniciar sincronizacion automatica?" })).toBeInTheDocument();
+    expect(start).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar accion" }));
+    await waitFor(() => expect(start).toHaveBeenCalledWith({
+      action: "watch",
+      workspacePath: "/workspace/mi-tienda",
+      themeId: undefined
+    }));
   });
 
   it("crea una ejecucion real en /v1/orchestration-runs con limites y perfil activo", async () => {

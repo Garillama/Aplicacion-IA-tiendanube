@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { loadDashboard, type ApiClient } from "./lib/api";
 import type { DashboardData, WorkspaceReview } from "./lib/types";
+import {
+  nativeTiendanubeCli,
+  type TiendanubeCliAction,
+  type TiendanubeCliClient,
+  type TiendanubeCliSession
+} from "./lib/tiendanube-cli";
 
 type ViewId = "overview" | "work" | "projects" | "connections" | "agents" | "reports" | "recovery";
 type LoadState = "loading" | "ready" | "offline";
@@ -55,7 +61,7 @@ function formatDate(value?: string | null) {
   return Number.isNaN(date.getTime()) ? "Sin fecha" : new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
-export function App({ api }: { api: ApiClient }) {
+export function App({ api, cli = nativeTiendanubeCli }: { api: ApiClient; cli?: TiendanubeCliClient }) {
   const [view, setView] = useState<ViewId>("overview");
   const [data, setData] = useState<DashboardData>(initialData);
   const [loadState, setLoadState] = useState<LoadState>("loading");
@@ -135,7 +141,7 @@ export function App({ api }: { api: ApiClient }) {
               {errors.length > 0 && <div className="notice notice--warning" role="status">Algunos modulos no respondieron. Los datos disponibles siguen visibles.</div>}
               {view === "overview" && <Overview data={data} activeRuns={activeRuns.length} pendingApprovals={pendingApprovals} selectedProject={selectedProject?.name} onNavigate={navigate} />}
               {view === "work" && <WorkView api={api} data={data} projectId={projectId} onCreated={(message) => { setNotice(message); void refresh(); }} />}
-              {view === "projects" && <ProjectsView data={data} projectId={projectId} onSelect={setProjectId} />}
+              {view === "projects" && <ProjectsView data={data} projectId={projectId} onSelect={setProjectId} cli={cli} />}
               {view === "connections" && <ConnectionsView data={data} />}
               {view === "agents" && <AgentsView data={data} />}
               {view === "reports" && <ReportsView data={data} />}
@@ -296,8 +302,191 @@ function WorkView({ api, data, projectId, onCreated }: { api: ApiClient; data: D
   </>;
 }
 
-function ProjectsView({ data, projectId, onSelect }: { data: DashboardData; projectId: string; onSelect: (id: string) => void }) {
-  return <><PageHeading eyebrow="Contexto local" title="Proyectos y tiendas" description="Las rutas pertenecen a este dispositivo y nunca se exportan." /><section className="card-grid">{data.projects.map((project) => <article className={project.id === projectId ? "entity-card entity-card--selected" : "entity-card"} key={project.id}><div className="entity-card__icon"><Icon name="folder" /></div><div><h2>{project.name}</h2><p className="mono">{project.localPath}</p><p>{project.remoteOrigin || "Sin remoto configurado"}</p></div><div className="entity-card__footer"><StatusPill status={project.pushPolicy === "always" ? "push automatico" : "push manual"} /><button className="text-button" onClick={() => onSelect(project.id)}>{project.id === projectId ? "Contexto activo" : "Usar contexto"}</button></div></article>)}{!data.projects.length && <Empty>No hay proyectos registrados. Agrégalos mediante la API local antes de iniciar tareas.</Empty>}</section></>;
+function ProjectsView({ data, projectId, onSelect, cli }: { data: DashboardData; projectId: string; onSelect: (id: string) => void; cli: TiendanubeCliClient }) {
+  const selectedProject = data.projects.find((project) => project.id === projectId);
+  const [workspacePath, setWorkspacePath] = useState(selectedProject?.localPath ?? "");
+  const [themeId, setThemeId] = useState("");
+  const [installedVersion, setInstalledVersion] = useState<string | null>(null);
+  const [cliAvailable, setCliAvailable] = useState<boolean | null>(null);
+  const [session, setSession] = useState<TiendanubeCliSession | null>(null);
+  const [completed, setCompleted] = useState<Partial<Record<TiendanubeCliAction, boolean>>>({});
+  const [pendingAction, setPendingAction] = useState<TiendanubeCliAction | null>(null);
+  const [cliError, setCliError] = useState("");
+
+  useEffect(() => {
+    if (selectedProject?.localPath) setWorkspacePath(selectedProject.localPath);
+  }, [selectedProject?.localPath]);
+
+  useEffect(() => {
+    let active = true;
+    void cli.status().then((status) => {
+      if (!active) return;
+      setCliAvailable(status.installed);
+      setInstalledVersion(status.version);
+    }).catch(() => {
+      if (active) setCliAvailable(false);
+    });
+    return () => { active = false; };
+  }, [cli]);
+
+  useEffect(() => {
+    if (!session?.running) return;
+    const timer = window.setInterval(() => {
+      void cli.poll(session.sessionId).then((next) => {
+        setSession(next);
+        if (!next.running && next.exitCode === 0 && next.action !== "watch") {
+          setCompleted((current) => ({ ...current, [next.action]: true }));
+        }
+      }).catch((error) => {
+        setCliError(error instanceof Error ? error.message : "No se pudo leer la terminal");
+      });
+    }, 700);
+    return () => window.clearInterval(timer);
+  }, [cli, session?.running, session?.sessionId]);
+
+  const execute = async (action: TiendanubeCliAction) => {
+    setPendingAction(null);
+    setCliError("");
+    if (!workspacePath.trim()) {
+      setCliError("Selecciona un proyecto o escribe una carpeta local dentro de la raiz autorizada.");
+      return;
+    }
+    if (action === "pull" && !/^\d+$/.test(themeId.trim())) {
+      setCliError("Escribe el Theme ID numerico que muestra Tiendanube.");
+      return;
+    }
+    try {
+      const next = await cli.start({
+        action,
+        workspacePath: workspacePath.trim(),
+        themeId: action === "pull" ? themeId.trim() : undefined
+      });
+      setSession(next);
+    } catch (error) {
+      setCliError(error instanceof Error ? error.message : "No se pudo iniciar Tiendanube CLI");
+    }
+  };
+
+  const requestAction = (action: TiendanubeCliAction) => {
+    if (action === "fork" || action === "watch") {
+      setPendingAction(action);
+      return;
+    }
+    void execute(action);
+  };
+
+  const submitTerminalInput = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!session) return;
+    const form = event.currentTarget as HTMLFormElement;
+    const value = String(new FormData(form).get("cliInput") ?? "").trim();
+    if (!value) return;
+    form.reset();
+    try {
+      await cli.input(session.sessionId, value);
+    } catch (error) {
+      setCliError(error instanceof Error ? error.message : "No se pudo enviar la respuesta al CLI");
+    }
+  };
+
+  const stopWatch = async () => {
+    if (!session) return;
+    try {
+      setSession(await cli.stop(session.sessionId));
+    } catch (error) {
+      setCliError(error instanceof Error ? error.message : "No se pudo detener watch");
+    }
+  };
+
+  const steps: Array<{ action: TiendanubeCliAction; label: string; command: string; detail: string }> = [
+    { action: "authorize", label: "Autoriza la tienda", command: "tiendanube theme authorize", detail: "Abre la autorizacion oficial y conecta esta carpeta." },
+    { action: "pull", label: "Descarga el tema", command: `tiendanube theme pull --theme-id ${themeId || "ID_DEL_TEMA"}`, detail: "Trae los archivos remotos antes de editar." },
+    { action: "fork", label: "Haz fork del tema", command: "tiendanube theme fork", detail: "Libera el codigo completo del tema para poder modificarlo." },
+    { action: "watch", label: "Inicia desarrollo", command: "tiendanube theme watch", detail: "Observa archivos y sincroniza cambios con la tienda." }
+  ];
+
+  const actionLabels: Record<TiendanubeCliAction, string> = {
+    authorize: "Autorizar tienda",
+    pull: "Descargar tema",
+    fork: "Preparar fork",
+    watch: "Iniciar watch"
+  };
+
+  const terminalLines = session?.lines.length
+    ? session.lines
+    : ["$ Tiendanube CLI listo.", "$ Selecciona un paso para comenzar."];
+
+  return <>
+    <PageHeading eyebrow="Workspace CLI" title="Proyectos y tiendas" description="Abre una tienda, descarga su tema y trabaja con el CLI oficial desde un entorno local controlado." />
+
+    <section className="platform-picker" aria-label="Plataforma del proyecto">
+      <button className="platform-card platform-card--active" aria-pressed="true">
+        <span className="platform-card__mark">TN</span><span><strong>Tiendanube</strong><small>Disponible · CLI oficial</small></span>
+      </button>
+      <button className="platform-card" disabled aria-disabled="true">
+        <span className="platform-card__mark platform-card__mark--disabled">S</span><span><strong>Shopify</strong><small>Proximamente</small></span>
+      </button>
+    </section>
+
+    <div className="cli-layout">
+      <section className="panel cli-setup" aria-labelledby="cli-setup-title">
+        <div className="panel__header"><div><span className="panel__eyebrow">Configuracion guiada</span><h2 id="cli-setup-title">Desarrolla con Tiendanube CLI</h2></div><StatusPill status={cliAvailable === null ? "verificando" : cliAvailable ? `CLI ${installedVersion ?? "instalado"}` : "CLI no instalado"} /></div>
+        <p className="cli-intro">Sigue el mismo flujo que muestra Tiendanube. La aplicacion no guarda tu token y nunca inicia sincronizacion sin confirmacion.</p>
+
+        <div className="cli-fields">
+          <label htmlFor="cli-workspace">Carpeta local del tema<input id="cli-workspace" name="workspacePath" value={workspacePath} onChange={(event) => setWorkspacePath(event.target.value)} placeholder="/ruta/dentro/de/tus/proyectos" autoComplete="off" /></label>
+          <label htmlFor="cli-theme-id">Theme ID<input id="cli-theme-id" name="themeId" value={themeId} onChange={(event) => setThemeId(event.target.value.replace(/\D/gu, ""))} placeholder="14828608" inputMode="numeric" autoComplete="off" /></label>
+        </div>
+
+        <ol className="cli-steps">
+          <li className={cliAvailable ? "cli-step cli-step--done" : "cli-step"}>
+            <span className="cli-step__number">1</span><div><strong>Instala el CLI</strong><code>npm install -g @tiendanube/cli</code><small>{cliAvailable ? `Detectado: ${installedVersion}` : "Instalacion requerida en este dispositivo"}</small></div>
+          </li>
+          {steps.map((step, index) => {
+            const running = session?.running && session.action === step.action;
+            const done = completed[step.action];
+            return <li className={done ? "cli-step cli-step--done" : running ? "cli-step cli-step--running" : "cli-step"} key={step.action}>
+              <span className="cli-step__number">{index + 2}</span>
+              <div><strong>{step.label}</strong><code>{step.command}</code><small>{step.detail}</small></div>
+              <button className="button button--small" onClick={() => requestAction(step.action)} disabled={!cliAvailable || !!session?.running || (step.action === "pull" && !themeId)}>
+                {running ? "Ejecutando…" : done ? `Repetir: ${actionLabels[step.action]}` : actionLabels[step.action]}
+              </button>
+            </li>;
+          })}
+        </ol>
+
+        {pendingAction && <div className="cli-confirm" role="alertdialog" aria-labelledby="cli-confirm-title">
+          <strong id="cli-confirm-title">{pendingAction === "watch" ? "¿Iniciar sincronizacion automatica?" : "¿Hacer fork del tema?"}</strong>
+          <p>{pendingAction === "watch" ? "Cada archivo que guardes puede enviarse a la tienda. Revisa la tienda y el Theme ID antes de continuar." : "El fork modifica el estado remoto del tema y habilita la edicion de su codigo completo."}</p>
+          <div><button className="text-button" onClick={() => setPendingAction(null)}>Cancelar</button><button className="button button--small" onClick={() => void execute(pendingAction)}>Confirmar accion</button></div>
+        </div>}
+
+        {cliError && <p className="form-error" role="alert">{cliError}</p>}
+      </section>
+
+      <section className="cli-terminal" aria-labelledby="terminal-title">
+        <header className="cli-terminal__header">
+          <div className="terminal-lights" aria-hidden="true"><span /><span /><span /></div>
+          <div><h2 id="terminal-title">TIENDANUBE CLI</h2><span>{session?.running ? `${session.action} en ejecucion` : "terminal local segura"}</span></div>
+          {session?.running && session.action === "watch" && <button className="terminal-stop" onClick={() => void stopWatch()}>Detener watch</button>}
+        </header>
+        <div className="cli-terminal__brand" aria-hidden="true">TIENDANUBE</div>
+        <div className="cli-terminal__meta"><span>Tienda: autorización local</span><span>Tema: {themeId || "sin seleccionar"}</span><span>Ruta: {workspacePath || "sin carpeta"}</span></div>
+        <div className="cli-terminal__output" role="log" aria-live="polite" aria-relevant="additions text">
+          {terminalLines.map((line, index) => <div key={`${index}-${line}`}><span aria-hidden="true">›</span><pre>{line}</pre></div>)}
+        </div>
+        {session?.running && <form className="terminal-input" onSubmit={(event) => void submitTerminalInput(event)}>
+          <label htmlFor="cli-input">{session.action === "authorize" ? "Token de autorizacion" : "Respuesta solicitada por el CLI"}</label>
+          <div><input id="cli-input" name="cliInput" type={session.action === "authorize" ? "password" : "text"} autoComplete="off" maxLength={8_192} required placeholder={session.action === "authorize" ? "Pega el token mostrado por Tiendanube" : "Escribe la respuesta y presiona Enviar"} /><button className="button button--small">Enviar al CLI</button></div>
+        </form>}
+      </section>
+    </div>
+
+    <section className="project-list-section">
+      <div className="panel__header"><div><span className="panel__eyebrow">Contexto local</span><h2>Proyectos registrados</h2></div></div>
+      <div className="card-grid">{data.projects.map((project) => <article className={project.id === projectId ? "entity-card entity-card--selected" : "entity-card"} key={project.id}><div className="entity-card__icon"><Icon name="folder" /></div><div><h2>{project.name}</h2><p className="mono">{project.localPath}</p><p>{project.remoteOrigin || "Sin remoto configurado"}</p></div><div className="entity-card__footer"><StatusPill status={project.pushPolicy === "always" ? "push automatico" : "push manual"} /><button className="text-button" onClick={() => onSelect(project.id)}>{project.id === projectId ? "Contexto activo" : "Usar contexto"}</button></div></article>)}{!data.projects.length && <Empty>No hay proyectos registrados. Crea primero una carpeta local para descargar el tema.</Empty>}</div>
+    </section>
+  </>;
 }
 
 function ConnectionsView({ data }: { data: DashboardData }) {

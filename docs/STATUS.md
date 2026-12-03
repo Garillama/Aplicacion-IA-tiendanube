@@ -10,19 +10,19 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: ninguno; hito 012 completado.
+- Hito activo: 013 (workspace Tiendanube CLI).
 - Estado: interfaz React y shell Tauri compilados y verificados en Linux.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: check, 70 pruebas backend + 5 desktop + 3 Rust, build
-  web y release Tauri, smoke Docker, nueve contratos HTTP 200, arranque grafico
-  real y QA visual Firefox en 1360×850 y 360×800. El frontend no almacena
-  secretos; el puente Rust limita metodo, ruta, tamano y destino loopback. QA no
-  uso cuentas, tiendas ni publicacion.
-- Tarea activa: ninguna; los tres hallazgos High de la auditoria quedaron corregidos, revisados y publicados. Verificado con `pnpm check`, `pnpm test` (80 backend, 7 desktop, 3 Rust) y `pnpm smoke` contra API, worker, PostgreSQL y Redis reconstruidos (23 comprobaciones).
-- Siguiente accion exacta: iniciar el siguiente bloque de hallazgos Medium, comenzando por el cliente HTTP Rust y las pruebas HTTP del backend.
-  o preparar un instalador Linux cuando el propietario lo solicite.
+- Ultimo punto verificado: `pnpm check`, 80 pruebas backend + 9 desktop + 6
+  Rust, build web y release Tauri, y smoke Docker de 23 grupos. Tiendanube CLI
+  2.5.1 fue detectado; no se conecto una tienda ni se ejecutaron authorize,
+  pull, fork o watch.
+- Tarea activa: cerrar la fase conectada del workspace Tiendanube CLI; Shopify
+  permanece visible y deshabilitado.
+- Siguiente accion exacta: QA manual con una tienda autorizada y luego selector
+  nativo de carpeta/recuperacion de pasos.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `e380dc3`.
+- Ultimo commit funcional remoto: `50f0774`.
 
 ## Hoja de ruta
 
@@ -137,6 +137,16 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Revision, commit y push del coordinador.
 - [x] Smoke Docker con PostgreSQL real y arranque conjunto de API/worker.
 - [ ] Repetir la carrera sobre una base completamente vacia; detalle/aprobacion por paso en la UI.
+
+### 013 — Workspace Tiendanube CLI
+
+- [x] Flujo guiado: instalar, autorizar, pull, fork y watch.
+- [x] Terminal azul `TIENDANUBE CLI` con salida real y procesos sin shell.
+- [x] Shopify visible y deshabilitado.
+- [x] Confirmaciones antes de fork/watch y parada de watch.
+- [ ] Selector nativo de carpeta y recuperacion de estado al reabrir.
+- [x] Pruebas automatizadas, build release y smoke local.
+- [ ] QA conectado a tienda, selector nativo y recuperacion de pasos.
 
 ## Decisiones vigentes
 
