@@ -442,11 +442,17 @@ fn theme_arguments(
         TiendanubeCliAction::Watch => "watch",
         TiendanubeCliAction::Login => return Err("theme_action_required".into()),
     };
-    Ok(vec![
+    let mut arguments = Vec::new();
+    if action == TiendanubeCliAction::Fork {
+        arguments.push("--yes".into());
+    }
+    arguments.extend([
+        "theme".into(),
         command.into(),
         "--theme-id".into(),
         validate_theme_id(theme_id)?.into(),
-    ])
+    ]);
+    Ok(arguments)
 }
 
 fn run_cli_json(binary: &Path, arguments: &[String], error_code: &str) -> Result<Value, String> {
@@ -725,12 +731,7 @@ fn tiendanube_cli_start(
     let mut arguments = if request.action == TiendanubeCliAction::Login {
         login_arguments(tiendanube_cli_status_blocking().multi_store)
     } else {
-        let mut theme = vec!["theme".to_owned()];
-        theme.extend(theme_arguments(
-            request.action,
-            request.theme_id.as_deref(),
-        )?);
-        theme
+        theme_arguments(request.action, request.theme_id.as_deref())?
     };
     if let Some(alias) = alias {
         if !tiendanube_cli_status_blocking().multi_store {
@@ -971,15 +972,22 @@ mod tests {
 
     #[test]
     fn pins_every_theme_action_to_the_selected_theme() {
-        for (action, command) in [
-            (TiendanubeCliAction::Pull, "pull"),
-            (TiendanubeCliAction::Fork, "fork"),
-            (TiendanubeCliAction::Watch, "watch"),
+        for (action, expected) in [
+            (
+                TiendanubeCliAction::Pull,
+                vec!["theme", "pull", "--theme-id", "14828608"],
+            ),
+            (
+                TiendanubeCliAction::Fork,
+                vec!["--yes", "theme", "fork", "--theme-id", "14828608"],
+            ),
+            (
+                TiendanubeCliAction::Watch,
+                vec!["theme", "watch", "--theme-id", "14828608"],
+            ),
         ] {
-            assert_eq!(
-                theme_arguments(action, Some("14828608")),
-                Ok(vec![command.into(), "--theme-id".into(), "14828608".into()])
-            );
+            let expected = expected.into_iter().map(str::to_owned).collect();
+            assert_eq!(theme_arguments(action, Some("14828608")), Ok(expected));
             assert!(theme_arguments(action, None).is_err());
         }
     }
