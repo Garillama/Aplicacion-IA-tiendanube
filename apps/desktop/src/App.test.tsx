@@ -17,7 +17,10 @@ const responses: Record<string, unknown> = {
   "/v1/recovery/imports": { imports: [], projectSelections: [] }
 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
 
 let review: Record<string, unknown> = {};
 const reviewWorkspace = { id: "ws-1", projectId: "p", status: "review", branchName: "ia/ws1", reviewHash: "a".repeat(64), approvedHash: null, updatedAt: "2026-12-02T10:00:00Z" };
@@ -50,6 +53,7 @@ function mockCli() {
       { id: "14828609", title: "Tema clasico", baseTheme: null, variant: null, version: null, themeType: "legacy", productive: false, forked: false, archived: false, sectionable: false }
     ]),
     openPartnerPortal: vi.fn(async () => undefined),
+    workspaceRoot: vi.fn(async () => "/workspace/mi-tienda"),
     openWorkspace: vi.fn(async () => undefined),
     closeWorkspace: vi.fn(async () => undefined),
     prepareWorkspace,
@@ -122,6 +126,23 @@ describe("App", () => {
     render(<App api={api} cli={cli} standalone />);
     expect(await screen.findByText(/necesitas CLI 3 o posterior/u)).toBeInTheDocument();
     expect(cli.stores).not.toHaveBeenCalled();
+  });
+
+  it("prepara y conserva el workspace hasta que el usuario lo cambie", async () => {
+    const { api } = mockApi();
+    const { cli } = mockCli();
+    render(<App api={api} cli={cli} standalone />);
+    const input = await screen.findByRole("textbox", { name: "workspace" });
+    expect(input).toHaveValue("/workspace/mi-tienda");
+    expect(input).toHaveAttribute("readonly");
+
+    await userEvent.click(screen.getByRole("button", { name: /cambiar workspace/u }));
+    await userEvent.clear(input);
+    await userEvent.type(input, "/workspace/mi-tienda/nuevo");
+    await userEvent.click(screen.getByRole("button", { name: /guardar workspace/u }));
+
+    expect(input).toHaveAttribute("readonly");
+    expect(window.localStorage.getItem("tiendanube.workspaceRoot")).toBe("/workspace/mi-tienda/nuevo");
   });
 
   it("muestra el error real cuando Tauri rechaza la carpeta del login", async () => {

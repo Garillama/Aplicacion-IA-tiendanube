@@ -20,6 +20,7 @@ const cliErrorMessages: Record<string, string> = {
   projects_root_unavailable: "La raiz local de proyectos no existe o no se puede abrir.",
   tiendanube_cli_unavailable: "No se pudo ejecutar Tiendanube CLI desde la ruta configurada."
 };
+const workspaceStorageKey = "tiendanube.workspaceRoot";
 
 function readableCliError(error: unknown, fallback: string) {
   const code = error instanceof Error ? error.message : typeof error === "string" ? error : "";
@@ -328,6 +329,7 @@ function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { 
   const selectedProject = data.projects.find((project) => project.id === projectId);
   const [platform] = useState<"tiendanube" | null>(standalone ? "tiendanube" : null);
   const [basePath, setBasePath] = useState(selectedProject?.localPath ?? "");
+  const [workspaceEditing, setWorkspaceEditing] = useState(false);
   const [workspacePath, setWorkspacePath] = useState("");
   const [cliStatus, setCliStatus] = useState<TiendanubeCliStatus | null>(null);
   const [stores, setStores] = useState<TiendanubeStore[]>([]);
@@ -342,8 +344,38 @@ function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { 
   const [cliError, setCliError] = useState("");
 
   useEffect(() => {
-    if (selectedProject?.localPath) setBasePath(selectedProject.localPath);
-  }, [selectedProject?.localPath]);
+    let active = true;
+    const saved = window.localStorage.getItem(workspaceStorageKey)?.trim();
+    if (saved) {
+      setBasePath(saved);
+      return () => { active = false; };
+    }
+    if (selectedProject?.localPath) {
+      setBasePath(selectedProject.localPath);
+      window.localStorage.setItem(workspaceStorageKey, selectedProject.localPath);
+      return () => { active = false; };
+    }
+    void cli.workspaceRoot().then((path) => {
+      if (!active) return;
+      setBasePath(path);
+      window.localStorage.setItem(workspaceStorageKey, path);
+    }).catch((error) => {
+      if (active) setCliError(readableCliError(error, "No se pudo preparar la carpeta de trabajo"));
+    });
+    return () => { active = false; };
+  }, [cli, selectedProject?.localPath]);
+
+  const saveWorkspace = () => {
+    const path = basePath.trim();
+    if (!path) {
+      setCliError("Escribe una ruta completa para el workspace.");
+      return;
+    }
+    setBasePath(path);
+    window.localStorage.setItem(workspaceStorageKey, path);
+    setWorkspaceEditing(false);
+    setCliError("");
+  };
 
   const loadStores = useCallback(async (refresh = false) => {
     setStoresLoading(true);
@@ -534,7 +566,8 @@ function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { 
       {cliStatus === null && <div className="terminal-update" role="status"><span aria-hidden="true" />Comprobando version del CLI y actualizando tiendas autorizadas…</div>}
 
       <div className="cli-workbench__toolbar">
-        <label htmlFor="cli-base-path"><span>workspace</span><input id="cli-base-path" name="basePath" value={basePath} onChange={(event) => setBasePath(event.target.value)} placeholder="/home/codefy/Tiendanube" autoComplete="off" /></label>
+        <label htmlFor="cli-base-path"><span>workspace</span><input id="cli-base-path" name="basePath" value={basePath} onChange={(event) => setBasePath(event.target.value)} readOnly={!workspaceEditing} aria-readonly={!workspaceEditing} placeholder="Preparando workspace…" autoComplete="off" /></label>
+        <button className="terminal-command" onClick={() => workspaceEditing ? saveWorkspace() : setWorkspaceEditing(true)}><span>$</span> {workspaceEditing ? "guardar workspace" : "cambiar workspace"}</button>
         <button className="terminal-command" onClick={() => void cli.openPartnerPortal().catch(() => setCliError("No se pudo abrir el Portal Partner"))}><span>$</span> abrir portal partner</button>
         <button className="terminal-command terminal-command--primary" onClick={() => void execute("login")} disabled={!cliAvailable || sessionBusy || !basePath}><span>$</span> conectar tienda actual</button>
         <button className="terminal-command" onClick={() => void loadStores(true)} disabled={!cliStatus?.multiStore || storesLoading}><span>$</span> {storesLoading ? "actualizando…" : "actualizar tiendas"}</button>

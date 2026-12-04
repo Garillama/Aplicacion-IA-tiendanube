@@ -46,6 +46,7 @@ export type TiendanubeCliClient = {
   stores(refresh?: boolean): Promise<TiendanubeStore[]>;
   themes(alias: string, refresh?: boolean): Promise<TiendanubeTheme[]>;
   openPartnerPortal(): Promise<void>;
+  workspaceRoot(): Promise<string>;
   openWorkspace(): Promise<void>;
   closeWorkspace(): Promise<void>;
   prepareWorkspace(input: { basePath: string; alias: string; themeId: string }): Promise<{ path: string }>;
@@ -89,6 +90,7 @@ export const nativeTiendanubeCli: TiendanubeCliClient = {
     return request;
   },
   openPartnerPortal: () => invoke("tiendanube_open_partner_portal"),
+  workspaceRoot: () => invoke<string>("tiendanube_workspace_root"),
   openWorkspace: () => invoke("tiendanube_open_workspace"),
   closeWorkspace: () => invoke("tiendanube_close_workspace"),
   prepareWorkspace: (request) => invoke("tiendanube_prepare_theme_workspace", { request }),

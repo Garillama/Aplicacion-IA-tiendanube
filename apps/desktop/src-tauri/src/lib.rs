@@ -645,6 +645,21 @@ fn tiendanube_open_partner_portal() -> Result<(), String> {
 }
 
 #[tauri::command]
+fn tiendanube_workspace_root() -> Result<String, String> {
+    let config = load_local_config()?;
+    if !config.projects_host_root.exists() {
+        fs::create_dir_all(&config.projects_host_root)
+            .map_err(|_| "projects_root_create_failed")?;
+    }
+    let root =
+        fs::canonicalize(&config.projects_host_root).map_err(|_| "projects_root_unavailable")?;
+    if !root.is_dir() {
+        return Err("projects_root_unavailable".into());
+    }
+    Ok(root.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
 async fn tiendanube_open_workspace(app: AppHandle, current: WebviewWindow) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window("tiendanube-cli") {
         existing.show().map_err(|_| "cli_window_show_failed")?;
@@ -896,6 +911,7 @@ pub fn run() {
             tiendanube_cli_stores,
             tiendanube_cli_themes,
             tiendanube_open_partner_portal,
+            tiendanube_workspace_root,
             tiendanube_open_workspace,
             tiendanube_close_workspace,
             tiendanube_prepare_theme_workspace,
