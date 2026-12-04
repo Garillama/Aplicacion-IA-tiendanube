@@ -157,6 +157,7 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Pruebas, build y revision local.
 - [x] Commit y push de la implementacion local (`a4765bc`).
 - [x] Corregir login para CLI 3.1 eliminando el argumento obsoleto `--default-browser`.
+- [x] Mostrar errores nativos de ruta/CLI con instrucciones concretas en la interfaz.
 - [ ] QA con una tienda autorizada por el propietario.
 
 ### 015 — Rendimiento de Proyectos

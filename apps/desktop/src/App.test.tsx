@@ -126,6 +126,18 @@ describe("App", () => {
     expect(cli.stores).not.toHaveBeenCalled();
   });
 
+  it("muestra el error real cuando Tauri rechaza la carpeta del login", async () => {
+    const { api } = mockApi();
+    const { cli } = mockCli();
+    cli.start = vi.fn(async () => { throw "workspace_unavailable"; });
+    render(<App api={api} cli={cli} />);
+    await screen.findByRole("heading", { name: "Todo listo para trabajar" });
+    await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
+    await screen.findByText("Detectado: 3.1.0");
+    await userEvent.click(screen.getByRole("button", { name: "Conectar tienda actual" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("La carpeta base no existe");
+  });
+
   it("crea una ejecucion real en /v1/orchestration-runs con limites y perfil activo", async () => {
     const { api, request } = mockApi();
     render(<App api={api} />);

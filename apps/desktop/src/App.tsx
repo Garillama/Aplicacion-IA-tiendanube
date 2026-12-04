@@ -14,6 +14,18 @@ import {
 type ViewId = "overview" | "work" | "projects" | "connections" | "agents" | "reports" | "recovery";
 type LoadState = "loading" | "ready" | "offline";
 
+const cliErrorMessages: Record<string, string> = {
+  workspace_unavailable: "La carpeta base no existe. Usa una ruta completa, por ejemplo /home/codefy/orca; no uses ~.",
+  workspace_outside_projects_root: "La carpeta debe estar dentro de la raiz local de proyectos configurada.",
+  projects_root_unavailable: "La raiz local de proyectos no existe o no se puede abrir.",
+  tiendanube_cli_unavailable: "No se pudo ejecutar Tiendanube CLI desde la ruta configurada."
+};
+
+function readableCliError(error: unknown, fallback: string) {
+  const code = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return cliErrorMessages[code] ?? (code.trim() || fallback);
+}
+
 const navItems: { id: ViewId; label: string; icon: IconName }[] = [
   { id: "overview", label: "Resumen", icon: "grid" },
   { id: "work", label: "Trabajo", icon: "spark" },
@@ -422,7 +434,7 @@ function ProjectsView({ data, projectId, onSelect, cli }: { data: DashboardData;
       });
       setSession(next);
     } catch (error) {
-      setCliError(error instanceof Error ? error.message : "No se pudo iniciar Tiendanube CLI");
+      setCliError(readableCliError(error, "No se pudo iniciar Tiendanube CLI"));
     }
   };
 
