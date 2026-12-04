@@ -22,7 +22,7 @@ dispositivo debe volver a conectar sus cuentas.
 - Siguiente accion exacta: el propietario abre Proyectos, entra al Portal
   Partner, elige una tienda y pulsa Conectar tienda actual.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `e38fdb0`.
+- Ultimo commit funcional remoto: `a4765bc`.
 
 ## Hoja de ruta
 
@@ -155,7 +155,8 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Listar todas las plantillas de la tienda elegida.
 - [x] Preparar carpeta separada y descargar la plantilla elegida.
 - [x] Pruebas, build y revision local.
-- [ ] QA con tienda autorizada, commit y push.
+- [x] Commit y push de la implementacion local (`a4765bc`).
+- [ ] QA con una tienda autorizada por el propietario.
 
 ## Decisiones vigentes
 

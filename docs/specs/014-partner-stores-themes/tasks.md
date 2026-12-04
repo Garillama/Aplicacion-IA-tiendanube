@@ -20,7 +20,7 @@
 - [x] Check, pruebas, builds y smoke.
 - [x] Revision de seguridad, UX y diff.
 - [ ] QA conectado despues de que el propietario autorice una tienda.
-- [ ] Commit y push.
+- [x] Commit y push (`a4765bc`).
 
 ## Evidencia
 
