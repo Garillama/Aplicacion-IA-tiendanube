@@ -9,6 +9,7 @@
 - [x] Enviar Enter como retorno de terminal al prompt interactivo del token.
 - [x] Fijar pull, fork y watch al Theme ID seleccionado.
 - [x] Pasar `--yes` a fork solo despues de la confirmacion humana de la UI.
+- [x] Confirmar en UI y pasar `--yes` a pull, fork y watch no interactivos.
 - [x] Crear, fijar y recordar automaticamente la carpeta base del workspace.
 - [x] Mantener responsive, foco visible y controles semanticos.
 - [x] Actualizar pruebas React y permisos de ventana.

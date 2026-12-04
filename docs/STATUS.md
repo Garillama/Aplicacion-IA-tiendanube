@@ -178,6 +178,7 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Entrada compatible con el prompt interactivo de `@clack/prompts`.
 - [x] `pull`, `fork` y `watch` reciben siempre el Theme ID seleccionado.
 - [x] `fork` no interactivo recibe `--yes` tras la confirmacion explicita de la UI.
+- [x] Pull/fork/watch no interactivos avanzan solo tras confirmacion especifica en UI.
 - [x] Workspace base automatico, bloqueado y persistente por dispositivo.
 - [x] Pruebas React y compilacion TypeScript/Rust.
 - [ ] QA conectado con una tienda real autorizada.

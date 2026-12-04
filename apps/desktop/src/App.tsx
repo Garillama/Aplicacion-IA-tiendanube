@@ -485,8 +485,19 @@ function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { 
   };
 
   const requestAction = (action: TiendanubeCliAction) => {
-    if (action === "fork" || action === "watch") {
+    if (action !== "login") {
       setPendingAction(action);
+      return;
+    }
+    void execute(action);
+  };
+
+  const confirmPendingAction = () => {
+    const action = pendingAction;
+    if (!action) return;
+    setPendingAction(null);
+    if (action === "pull") {
+      void prepareAndPull();
       return;
     }
     void execute(action);
@@ -594,7 +605,7 @@ function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { 
             <div><span className={selectedTheme.productive ? "theme-state theme-state--live" : "theme-state"}>{selectedTheme.productive ? "LIVE" : "DEV"}</span><div><strong>{selectedTheme.title}</strong><small>{selectedTheme.sectionable ? "Tema seccionable Ipanema" : "Tema clasico · FTP pendiente"}</small></div></div>
             <dl><div><dt>tienda</dt><dd>{selectedAlias}</dd></div><div><dt>ruta</dt><dd>{workspacePath || "se creara al descargar"}</dd></div></dl>
             <div className="terminal-actions">
-              <button onClick={() => void prepareAndPull()} disabled={themeActionsDisabled || !selectedTheme.sectionable}>{session?.running && session.action === "pull" ? "descargando…" : completed.pull ? "descargar de nuevo" : "Descargar plantilla"}<code>theme pull</code></button>
+              <button onClick={() => requestAction("pull")} disabled={themeActionsDisabled || !selectedTheme.sectionable}>{session?.running && session.action === "pull" ? "descargando…" : completed.pull ? "descargar de nuevo" : "Descargar plantilla"}<code>theme pull</code></button>
               <button onClick={() => requestAction("fork")} disabled={themeActionsDisabled || !workspacePath}>{completed.fork ? "preparar otro fork" : "Preparar fork"}<code>theme fork</code></button>
               <button onClick={() => requestAction("watch")} disabled={themeActionsDisabled || !workspacePath}>{session?.running && session.action === "watch" ? "watch activo" : "Iniciar watch"}<code>theme watch</code></button>
             </div>
@@ -602,9 +613,9 @@ function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { 
           </div> : <div className="terminal-empty"><code>$ cd tienda/plantilla</code><p>Selecciona una plantilla para preparar su carpeta y ver sus comandos.</p></div>}
 
           {pendingAction && <div className="cli-confirm" role="alertdialog" aria-labelledby="cli-confirm-title">
-            <strong id="cli-confirm-title">{pendingAction === "watch" ? "¿Iniciar sincronizacion automatica?" : "¿Hacer fork del tema?"}</strong>
-            <p>{pendingAction === "watch" ? "Cada archivo guardado puede enviarse a la tienda seleccionada." : "El fork modifica el estado remoto del tema y habilita su codigo completo."}</p>
-            <div><button className="text-button" onClick={() => setPendingAction(null)}>Cancelar</button><button className="button button--small" onClick={() => void execute(pendingAction)}>Confirmar accion</button></div>
+            <strong id="cli-confirm-title">{pendingAction === "pull" ? "¿Descargar esta plantilla?" : pendingAction === "watch" ? "¿Iniciar sincronizacion automatica?" : "¿Hacer fork del tema?"}</strong>
+            <p>{pendingAction === "pull" ? "Si la carpeta ya contiene archivos sincronizados, Tiendanube los reemplazara con la version remota; otros archivos se conservan." : pendingAction === "watch" ? "Cada archivo guardado puede enviarse a la tienda seleccionada." : "El fork modifica el estado remoto del tema y habilita su codigo completo."}</p>
+            <div><button className="text-button" onClick={() => setPendingAction(null)}>Cancelar</button><button className="button button--small" onClick={confirmPendingAction}>Confirmar accion</button></div>
           </div>}
         </section>
       </div>

@@ -88,6 +88,8 @@ describe("App", () => {
     expect(await screen.findByRole("button", { name: /mi-tienda/u })).toHaveAttribute("aria-pressed", "true");
     expect(await screen.findByRole("button", { name: /Ipanema publicado/u })).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(screen.getByRole("button", { name: /^Descargar plantilla/u }));
+    expect(screen.getByRole("alertdialog", { name: "¿Descargar esta plantilla?" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar accion" }));
 
     await waitFor(() => expect(prepareWorkspace).toHaveBeenCalledWith({ basePath: "/workspace/mi-tienda", alias: "mi-tienda", themeId: "14828608" }));
     await waitFor(() => expect(start).toHaveBeenCalledWith({
@@ -106,6 +108,7 @@ describe("App", () => {
     await screen.findByText("Detectado: 3.1.0");
     await screen.findByRole("button", { name: /Ipanema publicado/u });
     await userEvent.click(screen.getByRole("button", { name: /^Descargar plantilla/u }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar accion" }));
     await userEvent.click(screen.getByRole("button", { name: /^Iniciar watch/u }));
 
     expect(screen.getByRole("alertdialog", { name: "¿Iniciar sincronizacion automatica?" })).toBeInTheDocument();

@@ -443,9 +443,7 @@ fn theme_arguments(
         TiendanubeCliAction::Login => return Err("theme_action_required".into()),
     };
     let mut arguments = Vec::new();
-    if action == TiendanubeCliAction::Fork {
-        arguments.push("--yes".into());
-    }
+    arguments.push("--yes".into());
     arguments.extend([
         "theme".into(),
         command.into(),
@@ -991,7 +989,7 @@ mod tests {
         for (action, expected) in [
             (
                 TiendanubeCliAction::Pull,
-                vec!["theme", "pull", "--theme-id", "14828608"],
+                vec!["--yes", "theme", "pull", "--theme-id", "14828608"],
             ),
             (
                 TiendanubeCliAction::Fork,
@@ -999,7 +997,7 @@ mod tests {
             ),
             (
                 TiendanubeCliAction::Watch,
-                vec!["theme", "watch", "--theme-id", "14828608"],
+                vec!["--yes", "theme", "watch", "--theme-id", "14828608"],
             ),
         ] {
             let expected = expected.into_iter().map(str::to_owned).collect();
