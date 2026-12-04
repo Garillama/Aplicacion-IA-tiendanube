@@ -42,9 +42,9 @@ export type TiendanubeCliSession = {
 };
 
 export type TiendanubeCliClient = {
-  status(): Promise<TiendanubeCliStatus>;
-  stores(): Promise<TiendanubeStore[]>;
-  themes(alias: string): Promise<TiendanubeTheme[]>;
+  status(refresh?: boolean): Promise<TiendanubeCliStatus>;
+  stores(refresh?: boolean): Promise<TiendanubeStore[]>;
+  themes(alias: string, refresh?: boolean): Promise<TiendanubeTheme[]>;
   openPartnerPortal(): Promise<void>;
   prepareWorkspace(input: { basePath: string; alias: string; themeId: string }): Promise<{ path: string }>;
   start(input: { action: TiendanubeCliAction; workspacePath: string; themeId?: string; alias?: string }): Promise<TiendanubeCliSession>;
@@ -53,10 +53,39 @@ export type TiendanubeCliClient = {
   stop(sessionId: string): Promise<TiendanubeCliSession>;
 };
 
+let statusRequest: Promise<TiendanubeCliStatus> | null = null;
+let storesRequest: Promise<TiendanubeStore[]> | null = null;
+const themeRequests = new Map<string, Promise<TiendanubeTheme[]>>();
+
+function remember<T>(request: () => Promise<T>, onFailure: () => void) {
+  return request().catch((error) => {
+    onFailure();
+    throw error;
+  });
+}
+
 export const nativeTiendanubeCli: TiendanubeCliClient = {
-  status: () => invoke("tiendanube_cli_status"),
-  stores: () => invoke("tiendanube_cli_stores"),
-  themes: (alias) => invoke("tiendanube_cli_themes", { alias }),
+  status: (refresh = false) => {
+    if (refresh) statusRequest = null;
+    statusRequest ??= remember(() => invoke<TiendanubeCliStatus>("tiendanube_cli_status"), () => { statusRequest = null; });
+    return statusRequest;
+  },
+  stores: (refresh = false) => {
+    if (refresh) {
+      storesRequest = null;
+      themeRequests.clear();
+    }
+    storesRequest ??= remember(() => invoke<TiendanubeStore[]>("tiendanube_cli_stores"), () => { storesRequest = null; });
+    return storesRequest;
+  },
+  themes: (alias, refresh = false) => {
+    if (refresh) themeRequests.delete(alias);
+    const cached = themeRequests.get(alias);
+    if (cached) return cached;
+    const request = remember(() => invoke<TiendanubeTheme[]>("tiendanube_cli_themes", { alias }), () => { themeRequests.delete(alias); });
+    themeRequests.set(alias, request);
+    return request;
+  },
   openPartnerPortal: () => invoke("tiendanube_open_partner_portal"),
   prepareWorkspace: (request) => invoke("tiendanube_prepare_theme_workspace", { request }),
   start: (request) => invoke("tiendanube_cli_start", { request }),

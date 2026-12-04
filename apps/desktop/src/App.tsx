@@ -91,6 +91,22 @@ export function App({ api, cli = nativeTiendanubeCli }: { api: ApiClient; cli?: 
 
   useEffect(() => { void refresh(); }, [refresh]);
 
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const status = await cli.status();
+        if (!active || !status.multiStore) return;
+        const stores = await cli.stores();
+        const alias = stores.find((store) => store.isDefault)?.alias || stores[0]?.alias;
+        if (active && alias) await cli.themes(alias);
+      } catch {
+        // ProjectsView presents actionable errors if the user opens it.
+      }
+    })();
+    return () => { active = false; };
+  }, [cli]);
+
   const navigate = (next: ViewId) => {
     setView(next);
     setMenuOpen(false);
@@ -325,11 +341,11 @@ function ProjectsView({ data, projectId, onSelect, cli }: { data: DashboardData;
     if (selectedProject?.localPath) setBasePath(selectedProject.localPath);
   }, [selectedProject?.localPath]);
 
-  const loadStores = useCallback(async () => {
+  const loadStores = useCallback(async (refresh = false) => {
     setStoresLoading(true);
     setCliError("");
     try {
-      const next = await cli.stores();
+      const next = await cli.stores(refresh);
       setStores(next);
       setSelectedAlias((current) => current || next.find((store) => store.isDefault)?.alias || next[0]?.alias || "");
     } catch (error) {
@@ -380,7 +396,7 @@ function ProjectsView({ data, projectId, onSelect, cli }: { data: DashboardData;
         setSession(next);
         if (!next.running && next.exitCode === 0 && next.action !== "watch") {
           setCompleted((current) => ({ ...current, [next.action]: true }));
-          if (next.action === "login") void loadStores();
+          if (next.action === "login") void loadStores(true);
         }
       }).catch((error) => {
         setCliError(error instanceof Error ? error.message : "No se pudo leer la terminal");
@@ -501,7 +517,7 @@ function ProjectsView({ data, projectId, onSelect, cli }: { data: DashboardData;
       <div className="partner-connect__actions">
         <button className="button" onClick={() => void cli.openPartnerPortal().catch(() => setCliError("No se pudo abrir el Portal Partner"))}>Abrir Portal Partner</button>
         <button className="button button--primary" onClick={() => void execute("login")} disabled={!cliAvailable || !!session?.running || !basePath}>Conectar tienda actual</button>
-        <button className="text-button" onClick={() => void loadStores()} disabled={!cliStatus?.multiStore || storesLoading}>{storesLoading ? "Actualizando…" : "Actualizar tiendas"}</button>
+        <button className="text-button" onClick={() => void loadStores(true)} disabled={!cliStatus?.multiStore || storesLoading}>{storesLoading ? "Actualizando…" : "Actualizar tiendas"}</button>
       </div>
     </section>
 

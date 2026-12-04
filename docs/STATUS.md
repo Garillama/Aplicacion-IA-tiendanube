@@ -10,17 +10,16 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: 014 (tiendas Partner y plantillas).
+- Hito activo: 015 (rendimiento de Proyectos).
 - Estado: interfaz React y shell Tauri compilados y verificados en Linux.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: `pnpm check`, 80 pruebas backend + 10 desktop + 10
-  Rust, build web/release Tauri, smoke Docker de 23 grupos, doctor local y
-  arranque grafico controlado. Node 24.22.1 y Tiendanube CLI 3.1.0 quedaron
-  instalados y seleccionados por ruta local privada.
-- Tarea activa: QA conectado del selector Partner; la implementacion local esta
-  lista y no se autorizo ninguna tienda ni se ejecutaron pull, fork o watch.
-- Siguiente accion exacta: el propietario abre Proyectos, entra al Portal
-  Partner, elige una tienda y pulsa Conectar tienda actual.
+- Ultimo punto verificado: `pnpm check`, 80 pruebas backend + 12 desktop + 10
+  Rust, build web/release Tauri, smoke Docker de 23 grupos y arranque grafico
+  controlado. Proyectos precarga en segundo plano, reutiliza metadata en memoria
+  y mueve las consultas CLI fuera del hilo de interfaz.
+- Tarea activa: publicar el hito 015; despues queda el QA conectado del hito 014.
+- Siguiente accion exacta: commit/push y luego el propietario autoriza una tienda
+  desde Proyectos para comprobar datos reales.
 - Bloqueos: ninguno.
 - Ultimo commit funcional remoto: `a4765bc`.
 
@@ -157,6 +156,15 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Pruebas, build y revision local.
 - [x] Commit y push de la implementacion local (`a4765bc`).
 - [ ] QA con una tienda autorizada por el propietario.
+
+### 015 — Rendimiento de Proyectos
+
+- [x] Medir e identificar waterfall y consulta de version duplicada.
+- [x] Precargar y reutilizar tiendas/plantillas en memoria.
+- [x] Mover comandos CLI bloqueantes fuera del hilo de interfaz.
+- [x] Mantener refresh explicito con invalidacion.
+- [x] Suite completa, build release y revision local.
+- [ ] Commit y push.
 
 ## Decisiones vigentes
 

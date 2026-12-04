@@ -512,8 +512,7 @@ fn new_session_id() -> String {
     format!("tn-{millis}-{sequence}")
 }
 
-#[tauri::command]
-fn tiendanube_cli_status() -> TiendanubeCliStatus {
+fn tiendanube_cli_status_blocking() -> TiendanubeCliStatus {
     let binary = load_local_config()
         .map(|config| config.tiendanube_cli_bin)
         .unwrap_or_else(|_| PathBuf::from("tiendanube"));
@@ -535,12 +534,18 @@ fn tiendanube_cli_status() -> TiendanubeCliStatus {
 }
 
 #[tauri::command]
-fn tiendanube_cli_stores() -> Result<Vec<TiendanubeStore>, String> {
+async fn tiendanube_cli_status() -> TiendanubeCliStatus {
+    tauri::async_runtime::spawn_blocking(tiendanube_cli_status_blocking)
+        .await
+        .unwrap_or(TiendanubeCliStatus {
+            installed: false,
+            version: None,
+            multi_store: false,
+        })
+}
+
+fn tiendanube_cli_stores_blocking() -> Result<Vec<TiendanubeStore>, String> {
     let config = load_local_config()?;
-    let status = tiendanube_cli_status();
-    if !status.multi_store {
-        return Err("cli_multi_store_upgrade_required".into());
-    }
     let value = run_cli_json(
         &config.tiendanube_cli_bin,
         &[
@@ -555,7 +560,13 @@ fn tiendanube_cli_stores() -> Result<Vec<TiendanubeStore>, String> {
 }
 
 #[tauri::command]
-fn tiendanube_cli_themes(alias: String) -> Result<Vec<TiendanubeTheme>, String> {
+async fn tiendanube_cli_stores() -> Result<Vec<TiendanubeStore>, String> {
+    tauri::async_runtime::spawn_blocking(tiendanube_cli_stores_blocking)
+        .await
+        .map_err(|_| "cli_stores_unavailable".to_owned())?
+}
+
+fn tiendanube_cli_themes_blocking(alias: String) -> Result<Vec<TiendanubeTheme>, String> {
     validate_alias(Some(&alias))?;
     let config = load_local_config()?;
     let value = run_cli_json(
@@ -570,6 +581,13 @@ fn tiendanube_cli_themes(alias: String) -> Result<Vec<TiendanubeTheme>, String> 
         "cli_themes_unavailable",
     )?;
     parse_themes(&value)
+}
+
+#[tauri::command]
+async fn tiendanube_cli_themes(alias: String) -> Result<Vec<TiendanubeTheme>, String> {
+    tauri::async_runtime::spawn_blocking(move || tiendanube_cli_themes_blocking(alias))
+        .await
+        .map_err(|_| "cli_themes_unavailable".to_owned())?
 }
 
 #[tauri::command]
@@ -629,7 +647,7 @@ fn tiendanube_cli_start(
     let mut arguments = vec!["theme".to_owned()];
     match request.action {
         TiendanubeCliAction::Login => {
-            if tiendanube_cli_status().multi_store {
+            if tiendanube_cli_status_blocking().multi_store {
                 arguments = vec![
                     "auth".into(),
                     "login".into(),
@@ -651,7 +669,7 @@ fn tiendanube_cli_start(
         TiendanubeCliAction::Watch => arguments.push("watch".into()),
     }
     if let Some(alias) = alias {
-        if !tiendanube_cli_status().multi_store {
+        if !tiendanube_cli_status_blocking().multi_store {
             return Err("cli_multi_store_upgrade_required".into());
         }
         arguments.extend(["--alias".into(), alias.into()]);
