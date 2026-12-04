@@ -17,7 +17,7 @@
 - [x] Pruebas dirigidas: 12 React y 10 Rust.
 - [x] Check, pruebas completas, build, smoke y release.
 - [x] Revision de fuente, seguridad y diff.
-- [ ] Commit y push.
+- [x] Commit y push (`44d50aa`).
 
 ## Evidencia
 

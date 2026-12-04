@@ -17,11 +17,12 @@ dispositivo debe volver a conectar sus cuentas.
   Rust, build web/release Tauri, smoke Docker de 23 grupos y arranque grafico
   controlado. Proyectos precarga en segundo plano, reutiliza metadata en memoria
   y mueve las consultas CLI fuera del hilo de interfaz.
-- Tarea activa: publicar el hito 015; despues queda el QA conectado del hito 014.
-- Siguiente accion exacta: commit/push y luego el propietario autoriza una tienda
-  desde Proyectos para comprobar datos reales.
+- Tarea activa: QA conectado del selector Partner del hito 014; el hito 015 ya
+  esta publicado.
+- Siguiente accion exacta: el propietario autoriza una tienda desde Proyectos y
+  comprueba la carga real de sus plantillas.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `a4765bc`.
+- Ultimo commit funcional remoto: `44d50aa`.
 
 ## Hoja de ruta
 
@@ -164,7 +165,7 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Mover comandos CLI bloqueantes fuera del hilo de interfaz.
 - [x] Mantener refresh explicito con invalidacion.
 - [x] Suite completa, build release y revision local.
-- [ ] Commit y push.
+- [x] Commit y push (`44d50aa`).
 
 ## Decisiones vigentes
 
