@@ -191,7 +191,7 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Timeout de 10 minutos y revision independiente por tarea.
 - [x] Inspector local acotado que excluye archivos privados y enlaces simbolicos.
 - [x] Alternancia con la CLI clasica sin perder el contexto elegido.
-- [x] Identidad visual de Tiendanube con su simbolo enlazado en lugar de `TN`.
+- [x] Identidad visual con el trazado SVG oficial: simbolo compacto y logotipo completo.
 - [x] Pruebas React y Rust del flujo nuevo.
 - [ ] QA visual y conectado con una tienda real autorizada.
 

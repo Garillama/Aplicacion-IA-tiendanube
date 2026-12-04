@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { loadDashboard, type ApiClient } from "./lib/api";
 import type { DashboardData, WorkspaceReview } from "./lib/types";
+import { TiendanubeLogo } from "./TiendanubeLogo";
 import {
   nativeTiendanubeCli,
   type TiendanubeCliAction,
@@ -59,13 +60,6 @@ function Icon({ name }: { name: IconName }) {
     shield: <path d="M12 3 20 6v5c0 5-3.4 8.2-8 10-4.6-1.8-8-5-8-10V6l8-3Zm-3 9 2 2 4-5"/>
   };
   return <svg className="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
-}
-
-function TiendanubeMark({ className = "" }: { className?: string }) {
-  return <svg className={`tiendanube-mark ${className}`.trim()} aria-hidden="true" viewBox="0 0 78 52" fill="none">
-    <circle cx="27" cy="28" r="19" stroke="currentColor" strokeWidth="6" />
-    <circle cx="49" cy="26" r="23" stroke="currentColor" strokeWidth="6" />
-  </svg>;
 }
 
 function StatusPill({ status }: { status: string }) {
@@ -563,7 +557,7 @@ function ProjectsView({ api, data, projectId, onSelect, cli, standalone = false 
     <PageHeading eyebrow="Workspace CLI" title="Elige una plataforma" description="Abre el entorno de desarrollo de la plataforma donde vas a trabajar." />
     <section className="platform-launcher" aria-label="Plataforma del proyecto">
       <button className="platform-launcher__item platform-launcher__item--tiendanube" onClick={() => void cli.openWorkspace().catch((error) => setCliError(readableCliError(error, "No se pudo abrir la ventana de Tiendanube CLI")))}>
-        <span><TiendanubeMark /></span><div><strong>Tiendanube</strong><small>Comprobar CLI, tiendas y plantillas</small></div><b aria-hidden="true">Abrir →</b>
+        <span><TiendanubeLogo variant="mark" /></span><div><strong>Tiendanube</strong><small>Comprobar CLI, tiendas y plantillas</small></div><b aria-hidden="true">Abrir →</b>
       </button>
       <button className="platform-launcher__item" disabled aria-disabled="true">
         <span>S</span><div><strong>Shopify</strong><small>Integracion deshabilitada por ahora</small></div><b aria-hidden="true">Proximamente</b>
@@ -775,7 +769,7 @@ function TiendanubeAgentStudio({ api, data, cli, stores, themes, selectedAlias, 
 
   return <div className="tn-studio">
     <header className="tn-studio__topbar">
-      <div className="tn-studio__brand"><span><TiendanubeMark /></span><strong>Tiendanube</strong><em>CLI</em></div>
+      <div className="tn-studio__brand"><TiendanubeLogo /><em>CLI</em></div>
       <nav aria-label="Modo de trabajo"><button className="is-active" aria-current="page">Agentes</button><button onClick={onOpenCli}>CLI clasica</button></nav>
       <div className="tn-studio__top-actions"><button onClick={onClose}>Volver a la aplicacion</button></div>
     </header>
