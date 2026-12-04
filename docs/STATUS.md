@@ -10,16 +10,16 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: 017 (estudio de agentes Tiendanube).
+- Hito activo: 018 (pulido tipo Orca y modelos locales).
 - Estado: interfaz React y shell Tauri compilados y verificados en Linux.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: `pnpm check`, 15 pruebas React, 14 pruebas Rust, build
+- Ultimo punto verificado: `pnpm check`, 16 pruebas React, 14 pruebas Rust, build
   web/release Tauri y arranque grafico controlado. La ventana dedicada abre un
   estudio tipo IDE con tiendas, plantillas, contexto del agente, compositor real
   e inspector local de archivos; la CLI clasica permanece disponible.
-- Tarea activa: validar visualmente el hito 017 con una tienda real autorizada.
-- Siguiente accion exacta: abrir Tiendanube desde Proyectos y comprobar el estudio
-  con las tiendas y plantillas autorizadas del propietario.
+- Tarea activa: diseñar el adaptador host para Codex, Claude Code y Agy CLI.
+- Siguiente accion exacta: definir deteccion, autenticacion, sesiones y aislamiento
+  para agentes CLI locales sin exponer secretos al backend Docker.
 - Bloqueos: ninguno.
 - Ultimo commit funcional remoto: commit de cierre del hito 017 (consultar `git log`).
 
@@ -194,6 +194,17 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Identidad visual con el trazado SVG oficial: simbolo compacto y logotipo completo.
 - [x] Pruebas React y Rust del flujo nuevo.
 - [ ] QA visual y conectado con una tienda real autorizada.
+
+### 018 — Pulido tipo Orca y modelos locales
+
+- [x] Referencia de patrones públicos de Orca y separación chat/terminal.
+- [x] Estados explícitos `LIVE` y `NO LIVE` en ambas vistas de plantillas.
+- [x] Acceso a Modelos locales desde Inicio, Agentes y Conexiones.
+- [x] Alta y activación de perfiles compatibles desde la interfaz.
+- [x] Credenciales OpenAI cifradas localmente y ejecutor pendiente explícito.
+- [x] Pruebas React y build web del flujo nuevo.
+- [ ] Adaptadores de host para Codex, Claude Code y Agy.
+- [ ] Sesiones persistentes y workspaces aislados por agente.
 
 ## Decisiones vigentes
 

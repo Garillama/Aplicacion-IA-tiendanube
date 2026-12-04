@@ -69,6 +69,14 @@ function StatusPill({ status }: { status: string }) {
   return <span className={`status status--${tone}`}>{normalized}</span>;
 }
 
+function ThemePublicationStatus({ productive }: { productive: boolean }) {
+  return <span
+    className={productive ? "theme-publication theme-publication--live" : "theme-publication theme-publication--draft"}
+    aria-label={productive ? "Plantilla publicada" : "Plantilla no publicada"}
+    title={productive ? "Plantilla publicada en la tienda" : "Plantilla no publicada"}
+  >{productive ? "LIVE" : "NO LIVE"}</span>;
+}
+
 function Empty({ children }: { children: ReactNode }) {
   return <div className="empty"><span className="empty__mark">◇</span><p>{children}</p></div>;
 }
@@ -167,8 +175,8 @@ export function App({ api, cli = nativeTiendanubeCli, standalone }: { api: ApiCl
               {view === "overview" && <Overview data={data} activeRuns={activeRuns.length} pendingApprovals={pendingApprovals} selectedProject={selectedProject?.name} onNavigate={navigate} />}
               {view === "work" && <WorkView api={api} data={data} projectId={projectId} onCreated={(message) => { setNotice(message); void refresh(); }} />}
               {view === "projects" && <ProjectsView api={api} data={data} projectId={projectId} onSelect={setProjectId} cli={cli} />}
-              {view === "connections" && <ConnectionsView data={data} />}
-              {view === "agents" && <AgentsView data={data} />}
+              {view === "connections" && <ConnectionsView api={api} data={data} onChanged={() => void refresh()} />}
+              {view === "agents" && <AgentsView data={data} onConfigure={() => navigate("connections")} />}
               {view === "reports" && <ReportsView data={data} />}
               {view === "recovery" && <RecoveryView data={data} />}
             </>
@@ -205,6 +213,7 @@ function Overview({ data, activeRuns, pendingApprovals, selectedProject, onNavig
       <section className="panel"><div className="panel__header"><div><span className="panel__eyebrow">Ecosistema</span><h2>Servicios conectados</h2></div><button className="text-button" onClick={() => onNavigate("connections")}>Administrar</button></div>
         {data.connections.length ? <div className="service-grid">{data.connections.slice(0, 4).map((item) => <div className="service" key={item.id}><span className="service__logo">{item.label.slice(0, 1).toUpperCase()}</span><div><strong>{item.label}</strong><span>{item.provider}</span></div><StatusPill status={item.status} /></div>)}</div> : <Empty>Conecta Tiendanube, Search Console, Figma o tu proveedor de IA.</Empty>}
       </section>
+      <section className="panel local-model-summary"><div className="panel__header"><div><span className="panel__eyebrow">Agentes</span><h2>Modelos locales</h2></div><StatusPill status={data.profiles.some((profile) => profile.enabled) ? "activo" : "sin configurar"} /></div><p>{data.profiles.filter((profile) => profile.enabled).length} perfil(es) activo(s) en este dispositivo.</p><button className="button button--small" onClick={() => onNavigate("connections")}>Conectar modelo de IA</button></section>
     </div>
   </>;
 }
@@ -629,14 +638,14 @@ function ProjectsView({ api, data, projectId, onSelect, cli, standalone = false 
         <section className="terminal-pane terminal-pane--themes" aria-labelledby="themes-title">
           <header><div><span>02</span><h3 id="themes-title">Plantillas</h3></div><b>{themes.length}</b></header>
           {themesLoading ? <p className="terminal-state" role="status">Consultando plantillas de {selectedAlias}…</p> : themes.length ? <ul className="terminal-list">
-            {themes.map((theme) => <li key={theme.id}><button className={selectedThemeId === theme.id ? "terminal-row terminal-row--selected" : "terminal-row"} aria-pressed={selectedThemeId === theme.id} onClick={() => { setSelectedThemeId(theme.id); setWorkspacePath(""); }}><span className="terminal-row__prompt">{selectedThemeId === theme.id ? "❯" : "·"}</span><span><strong>{theme.title}</strong><small>#{theme.id} · {theme.baseTheme || theme.themeType || "tema"}{theme.version ? ` · v${theme.version}` : ""}</small></span><span className="terminal-tags">{theme.productive && <em>live</em>}{theme.sectionable ? <em>ipanema</em> : <em>clasica</em>}{theme.forked && <em>fork</em>}{theme.archived && <em>archivada</em>}</span></button></li>)}
+            {themes.map((theme) => <li key={theme.id}><button className={selectedThemeId === theme.id ? "terminal-row terminal-row--selected" : "terminal-row"} aria-pressed={selectedThemeId === theme.id} onClick={() => { setSelectedThemeId(theme.id); setWorkspacePath(""); }}><span className="terminal-row__prompt">{selectedThemeId === theme.id ? "❯" : "·"}</span><span><strong>{theme.title}</strong><small>#{theme.id} · {theme.baseTheme || theme.themeType || "tema"}{theme.version ? ` · v${theme.version}` : ""}</small></span><span className="terminal-tags"><ThemePublicationStatus productive={theme.productive} />{theme.sectionable ? <em>ipanema</em> : <em>clasica</em>}{theme.forked && <em>fork</em>}{theme.archived && <em>archivada</em>}</span></button></li>)}
           </ul> : <div className="terminal-empty"><code>$ tiendanube theme list {selectedAlias ? `--alias ${selectedAlias}` : ""}</code><p>{selectedAlias ? "Esta tienda no devolvio plantillas o necesita renovar su autorizacion." : "Selecciona una tienda para ver todas sus plantillas."}</p></div>}
         </section>
 
         <section className="terminal-pane terminal-pane--actions" aria-labelledby="theme-actions-title">
           <header><div><span>03</span><h3 id="theme-actions-title">Workspace</h3></div>{selectedTheme && <b>#{selectedTheme.id}</b>}</header>
           {selectedTheme ? <div className="theme-terminal-detail">
-            <div><span className={selectedTheme.productive ? "theme-state theme-state--live" : "theme-state"}>{selectedTheme.productive ? "LIVE" : "DEV"}</span><div><strong>{selectedTheme.title}</strong><small>{selectedTheme.sectionable ? "Tema seccionable Ipanema" : "Tema clasico · FTP pendiente"}</small></div></div>
+            <div><ThemePublicationStatus productive={selectedTheme.productive} /><div><strong>{selectedTheme.title}</strong><small>{selectedTheme.sectionable ? "Tema seccionable Ipanema" : "Tema clasico · FTP pendiente"}</small></div></div>
             <dl><div><dt>tienda</dt><dd>{selectedAlias}</dd></div><div><dt>ruta</dt><dd>{workspacePath || "se creara al descargar"}</dd></div></dl>
             <div className="terminal-actions">
               <button onClick={() => requestAction("pull")} disabled={themeActionsDisabled || !selectedTheme.sectionable}>{session?.running && session.action === "pull" ? "descargando…" : completed.pull ? "descargar de nuevo" : "Descargar plantilla"}<code>theme pull</code></button>
@@ -777,14 +786,14 @@ function TiendanubeAgentStudio({ api, data, cli, stores, themes, selectedAlias, 
     <aside className="tn-studio__explorer" aria-label="Explorador Tiendanube">
       <header><span>Explorador</span><small>{stores.length.toString().padStart(2, "0")}</small></header>
       <section><h2>Tiendas</h2>{storesLoading ? <p>Cargando tiendas…</p> : <ul>{stores.map((store) => <li key={store.alias}><button className={selectedAlias === store.alias ? "is-selected" : ""} onClick={() => onSelectStore(store.alias)}><span className="studio-store-mark">{store.alias.slice(0, 1).toUpperCase()}</span><span><strong>{store.alias}</strong><small>{store.host || store.storeUrl || `#${store.storeId}`}</small></span></button></li>)}</ul>}</section>
-      <section><h2>Plantillas</h2>{themesLoading ? <p>Cargando plantillas…</p> : <ul>{themes.map((theme) => <li key={theme.id}><button className={selectedThemeId === theme.id ? "is-selected" : ""} onClick={() => onSelectTheme(theme.id)}><span aria-hidden="true">⌁</span><strong>{theme.title}</strong>{theme.productive && <em>LIVE</em>}</button></li>)}</ul>}</section>
+      <section><h2>Plantillas</h2>{themesLoading ? <p>Cargando plantillas…</p> : <ul>{themes.map((theme) => <li key={theme.id}><button className={selectedThemeId === theme.id ? "is-selected" : ""} onClick={() => onSelectTheme(theme.id)}><span aria-hidden="true">⌁</span><strong>{theme.title}</strong><ThemePublicationStatus productive={theme.productive} /></button></li>)}</ul>}</section>
       <section className="tn-studio__sessions"><h2>Sesiones del tema</h2>{recentRuns.length ? <ul>{recentRuns.map((run) => <li key={run.id}><span>▢</span><span><strong>{run.objective}</strong><small>{run.status}</small></span></li>)}</ul> : <p>Aun no hay sesiones.</p>}</section>
       <footer><span>▣</span><div><small>Workspace</small><strong>{basePath || "Preparando…"}</strong></div></footer>
     </aside>
 
     <section className="tn-studio__main" aria-label="Sesion del agente">
       <div className="tn-studio__agent-tabs" role="tablist" aria-label="Agente activo">{availableAgents.slice(0, 4).map((item) => <button role="tab" aria-selected={agent?.id === item.id} className={agent?.id === item.id ? "is-active" : ""} onClick={() => setAgentId(item.id)} key={item.id}><span aria-hidden="true">◇</span>{item.name}</button>)}</div>
-      <div className="tn-studio__context"><span>{selectedAlias || "sin tienda"}</span><b>/</b><span>{selectedTheme?.title || "sin plantilla"}</span>{selectedTheme?.productive && <em>LIVE</em>}</div>
+      <div className="tn-studio__context"><span>{selectedAlias || "sin tienda"}</span><b>/</b><span>{selectedTheme?.title || "sin plantilla"}</span>{selectedTheme && <ThemePublicationStatus productive={selectedTheme.productive} />}</div>
       <section className="tn-studio__conversation" aria-labelledby="agent-session-title">
         <header><span>Sesion de {agent?.name || "agente"}</span><h1 id="agent-session-title">{lastInstruction || "¿Que quieres mejorar en esta plantilla?"}</h1><p>{selectedTheme ? `${selectedTheme.title} · #${selectedTheme.id}` : "Selecciona una tienda y una plantilla para comenzar."}</p></header>
         {lastInstruction ? <div className="studio-thread"><article className="studio-message studio-message--user"><strong>Tu</strong><p>{lastInstruction}</p></article><article className="studio-message studio-message--agent"><strong>{agent?.name}</strong><p>La tarea fue enviada al orquestador con el contexto de esta tienda y plantilla. Los cambios quedaran sujetos a revision.</p></article></div> : <div className="studio-welcome"><span aria-hidden="true">◇</span><h2>Contexto listo para el agente</h2><p>La instruccion incluira tienda, Theme ID y workspace. Ningun cambio se publica automaticamente.</p></div>}
@@ -809,13 +818,75 @@ function TiendanubeAgentStudio({ api, data, cli, stores, themes, selectedAlias, 
   </div>;
 }
 
-function ConnectionsView({ data }: { data: DashboardData }) {
+function ConnectionsView({ api, data, onChanged }: { api: ApiClient; data: DashboardData; onChanged: () => void }) {
   const definitions = useMemo(() => new Map(data.catalog.connectors.map((item) => [item.id, item])), [data.catalog.connectors]);
-  return <><PageHeading eyebrow="Credenciales por dispositivo" title="Conexiones" description="Cada cuenta se vuelve a conectar en un equipo nuevo; los secretos no se exportan." /><section className="card-grid">{data.connections.map((connection) => { const definition = definitions.get(connection.provider); return <article className="entity-card" key={connection.id}><div className="entity-card__icon entity-card__icon--round">{connection.label.slice(0, 1).toUpperCase()}</div><div><h2>{connection.label}</h2><p>{definition?.name || connection.provider}</p><p>{connection.has_secrets ? "Credencial cifrada localmente" : "OAuth o reconexion pendiente"}</p></div><div className="entity-card__footer"><StatusPill status={connection.status} /><span>{definition?.auth || "local"}</span></div></article>; })}{!data.connections.length && <Empty>No hay servicios conectados. Los conectores disponibles apareceran aqui sin mostrar secretos.</Empty>}</section></>;
+  return <><PageHeading eyebrow="Credenciales por dispositivo" title="Conexiones" description="Cada cuenta se vuelve a conectar en un equipo nuevo; los secretos no se exportan." /><LocalModelsPanel api={api} data={data} onChanged={onChanged} /><section className="card-grid">{data.connections.map((connection) => { const definition = definitions.get(connection.provider); return <article className="entity-card" key={connection.id}><div className="entity-card__icon entity-card__icon--round">{connection.label.slice(0, 1).toUpperCase()}</div><div><h2>{connection.label}</h2><p>{definition?.name || connection.provider}</p><p>{connection.has_secrets ? "Credencial cifrada localmente" : "OAuth o reconexion pendiente"}</p></div><div className="entity-card__footer"><StatusPill status={connection.status} /><span>{definition?.auth || "local"}</span></div></article>; })}{!data.connections.length && <Empty>No hay servicios conectados. Los conectores disponibles apareceran aqui sin mostrar secretos.</Empty>}</section></>;
 }
 
-function AgentsView({ data }: { data: DashboardData }) {
-  return <><PageHeading eyebrow="Orquestacion" title="Agentes, herramientas y permisos" description="Las capacidades dan contexto; los permisos del backend siguen controlando cada accion." /><section className="agent-grid">{data.catalog.agents.map((agent) => <article className="agent-card" key={agent.id}><div className="agent-card__head"><span><Icon name="agents" /></span><div><h2>{agent.name}</h2><p>{agent.id}</p></div></div><h3>Capacidades</h3><div className="tag-list">{agent.capabilities.map((capability) => <span key={capability}>{capability}</span>)}</div><h3>Herramientas</h3><ul>{agent.tools.map((tool) => { const permission = data.catalog.tools.find((item) => item.id === tool); return <li key={tool}><code>{tool}</code><small>{permission ? `${permission.risk} · ${permission.approval}` : "contexto"}</small></li>; })}</ul></article>)}</section><section className="panel profiles"><div className="panel__header"><div><span className="panel__eyebrow">Modelos locales</span><h2>Perfiles de proveedor</h2></div></div>{data.profiles.length ? <ul className="run-list">{data.profiles.map((profile) => <li key={profile.id}><div><strong>{profile.label}</strong><span>{profile.provider} · {profile.model}</span></div><StatusPill status={profile.enabled ? "activo" : "deshabilitado"} /></li>)}</ul> : <Empty>No hay perfiles de IA configurados.</Empty>}</section></>;
+function LocalModelsPanel({ api, data, onChanged }: { api: ApiClient; data: DashboardData; onChanged: () => void }) {
+  const [provider, setProvider] = useState<"mock" | "openai">("mock");
+  const [label, setLabel] = useState("");
+  const [model, setModel] = useState("mock-local");
+  const [apiKey, setApiKey] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setSubmitting(true); setError(""); setMessage("");
+    let createdConnectionId = "";
+    try {
+      if (provider === "openai") {
+        const connection = await api.request<{ id: string }>("POST", "/v1/connections", {
+          provider: "openai", label: label.trim(), config: {}, secrets: { apiKey }
+        });
+        createdConnectionId = connection.id;
+      }
+      await api.request("POST", "/v1/provider-profiles", {
+        provider, label: label.trim(), model: model.trim(), connectionId: createdConnectionId || null,
+        enabled: provider === "mock", config: provider === "mock" ? { prefix: label.trim() } : {}
+      });
+      setLabel(""); setApiKey("");
+      setMessage(provider === "mock" ? "Simulador local conectado y activo." : "Perfil OpenAI guardado; permanece desactivado hasta habilitar su ejecutor.");
+      onChanged();
+    } catch (caught) {
+      if (createdConnectionId) await api.request("DELETE", `/v1/connections/${createdConnectionId}`).catch(() => undefined);
+      setError(caught instanceof Error ? caught.message : "No se pudo guardar el modelo local");
+    } finally { setSubmitting(false); }
+  };
+
+  const toggle = async (id: string, enabled: boolean) => {
+    setError(""); setMessage("");
+    try {
+      await api.request("PATCH", `/v1/provider-profiles/${id}`, { enabled });
+      setMessage(enabled ? "Perfil activado." : "Perfil desactivado.");
+      onChanged();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "No se pudo actualizar el perfil");
+    }
+  };
+
+  return <section className="panel local-models" aria-labelledby="local-models-title">
+    <div className="panel__header"><div><span className="panel__eyebrow">Agentes de IA</span><h2 id="local-models-title">Modelos locales</h2></div><span>{data.profiles.length} configurado(s)</span></div>
+    <p className="local-models__intro">Los perfiles y secretos viven solo en este dispositivo. El simulador sirve para probar la orquestacion; OpenAI puede registrarse, pero su ejecutor real aun no esta habilitado.</p>
+    <div className="local-models__layout">
+      <form className="local-model-form" onSubmit={(event) => void save(event)}>
+        <label htmlFor="local-provider">Proveedor<select id="local-provider" value={provider} onChange={(event) => { const value = event.target.value as "mock" | "openai"; setProvider(value); setModel(value === "mock" ? "mock-local" : ""); }}><option value="mock">Simulador local</option><option value="openai">OpenAI</option></select></label>
+        <label htmlFor="local-model-label">Nombre del perfil<input id="local-model-label" value={label} onChange={(event) => setLabel(event.target.value)} maxLength={120} required placeholder="Ej. Revisor principal" /></label>
+        <label htmlFor="local-model-id">Modelo<input id="local-model-id" value={model} onChange={(event) => setModel(event.target.value)} maxLength={120} required placeholder="Identificador exacto del modelo" /></label>
+        {provider === "openai" && <label htmlFor="local-model-key">API key<input id="local-model-key" type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} required autoComplete="off" placeholder="Se cifra en este dispositivo" /></label>}
+        <button className="button button--primary" disabled={submitting || !label.trim() || !model.trim() || (provider === "openai" && !apiKey)}>{submitting ? "Guardando…" : "Guardar modelo"}</button>
+      </form>
+      <div className="local-model-list">{data.profiles.length ? <ul className="run-list">{data.profiles.map((profile) => <li key={profile.id}><div><strong>{profile.label}</strong><span>{profile.provider} · {profile.model}</span></div>{profile.provider === "mock" ? <button className="text-button" onClick={() => void toggle(profile.id, !profile.enabled)}>{profile.enabled ? "Desactivar" : "Activar"}</button> : <StatusPill status="ejecutor pendiente" />}</li>)}</ul> : <Empty>No hay modelos configurados en este dispositivo.</Empty>}</div>
+    </div>
+    {message && <p className="form-success" role="status">{message}</p>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </section>;
+}
+
+function AgentsView({ data, onConfigure }: { data: DashboardData; onConfigure: () => void }) {
+  return <><PageHeading eyebrow="Orquestacion" title="Agentes, herramientas y permisos" description="Las capacidades dan contexto; los permisos del backend siguen controlando cada accion." /><section className="agent-grid">{data.catalog.agents.map((agent) => <article className="agent-card" key={agent.id}><div className="agent-card__head"><span><Icon name="agents" /></span><div><h2>{agent.name}</h2><p>{agent.id}</p></div></div><h3>Capacidades</h3><div className="tag-list">{agent.capabilities.map((capability) => <span key={capability}>{capability}</span>)}</div><h3>Herramientas</h3><ul>{agent.tools.map((tool) => { const permission = data.catalog.tools.find((item) => item.id === tool); return <li key={tool}><code>{tool}</code><small>{permission ? `${permission.risk} · ${permission.approval}` : "contexto"}</small></li>; })}</ul></article>)}</section><section className="panel profiles"><div className="panel__header"><div><span className="panel__eyebrow">Modelos locales</span><h2>Perfiles de proveedor</h2></div><button className="button button--small" onClick={onConfigure}>Conectar modelo</button></div>{data.profiles.length ? <ul className="run-list">{data.profiles.map((profile) => <li key={profile.id}><div><strong>{profile.label}</strong><span>{profile.provider} · {profile.model}</span></div><StatusPill status={profile.enabled ? "activo" : "deshabilitado"} /></li>)}</ul> : <Empty>No hay perfiles de IA configurados.</Empty>}</section></>;
 }
 
 function ReportsView({ data }: { data: DashboardData }) {

@@ -179,6 +179,8 @@ describe("App", () => {
     expect(screen.getByRole("navigation", { name: "Modo de trabajo" })).toBeInTheDocument();
     expect(document.querySelector(".tn-studio__brand .tiendanube-mark")).toBeInTheDocument();
     expect(await screen.findByText("templates/home.tpl")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Ipanema publicado.*Plantilla publicada/u })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Tema clasico.*Plantilla no publicada/u })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Instruccion para Orquestador"), "Revisa el buscador movil");
     await userEvent.click(screen.getByRole("button", { name: "Enviar" }));
 
@@ -210,6 +212,27 @@ describe("App", () => {
       })]
     })));
     expect(request).not.toHaveBeenCalledWith("POST", "/v1/tasks", expect.anything());
+  });
+
+  it("permite conectar un modelo local desde la pantalla de inicio", async () => {
+    const { api, request } = mockApi();
+    render(<App api={api} />);
+    await screen.findByRole("heading", { name: "Todo listo para trabajar" });
+    await userEvent.click(screen.getByRole("button", { name: "Conectar modelo de IA" }));
+
+    expect(screen.getByRole("heading", { name: "Modelos locales" })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Nombre del perfil"), "Revisor local");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar modelo" }));
+
+    await waitFor(() => expect(request).toHaveBeenCalledWith("POST", "/v1/provider-profiles", {
+      provider: "mock",
+      label: "Revisor local",
+      model: "mock-local",
+      connectionId: null,
+      enabled: true,
+      config: { prefix: "Revisor local" }
+    }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Simulador local conectado y activo");
   });
 
   it("exige evidencia real del diff antes de habilitar Confirmar aprobacion", async () => {
