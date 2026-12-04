@@ -76,7 +76,8 @@ function formatDate(value?: string | null) {
   return Number.isNaN(date.getTime()) ? "Sin fecha" : new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
-export function App({ api, cli = nativeTiendanubeCli }: { api: ApiClient; cli?: TiendanubeCliClient }) {
+export function App({ api, cli = nativeTiendanubeCli, standalone }: { api: ApiClient; cli?: TiendanubeCliClient; standalone?: boolean }) {
+  const standaloneView = standalone ?? (new URLSearchParams(window.location.search).get("view") === "tiendanube");
   const [view, setView] = useState<ViewId>("overview");
   const [data, setData] = useState<DashboardData>(initialData);
   const [loadState, setLoadState] = useState<LoadState>("loading");
@@ -103,22 +104,6 @@ export function App({ api, cli = nativeTiendanubeCli }: { api: ApiClient; cli?: 
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const status = await cli.status();
-        if (!active || !status.multiStore) return;
-        const stores = await cli.stores();
-        const alias = stores.find((store) => store.isDefault)?.alias || stores[0]?.alias;
-        if (active && alias) await cli.themes(alias);
-      } catch {
-        // ProjectsView presents actionable errors if the user opens it.
-      }
-    })();
-    return () => { active = false; };
-  }, [cli]);
-
   const navigate = (next: ViewId) => {
     setView(next);
     setMenuOpen(false);
@@ -129,6 +114,12 @@ export function App({ api, cli = nativeTiendanubeCli }: { api: ApiClient; cli?: 
   const activeRuns = data.runs.filter((run) => ["queued", "running", "waiting_approval"].includes(run.status));
   const pendingApprovals = data.workspaces.filter((workspace) => workspace.status === "review").length
     + data.runs.filter((run) => run.status === "waiting_approval").length;
+
+  if (standaloneView) return <div className="terminal-window-shell">
+    <main id="main" ref={mainRef} tabIndex={-1}>
+      {loadState === "offline" ? <Offline onRetry={() => void refresh()} /> : <ProjectsView data={data} projectId={projectId} onSelect={setProjectId} cli={cli} standalone />}
+    </main>
+  </div>;
 
   return (
     <div className="app-shell">
@@ -333,8 +324,9 @@ function WorkView({ api, data, projectId, onCreated }: { api: ApiClient; data: D
   </>;
 }
 
-function ProjectsView({ data, projectId, onSelect, cli }: { data: DashboardData; projectId: string; onSelect: (id: string) => void; cli: TiendanubeCliClient }) {
+function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { data: DashboardData; projectId: string; onSelect: (id: string) => void; cli: TiendanubeCliClient; standalone?: boolean }) {
   const selectedProject = data.projects.find((project) => project.id === projectId);
+  const [platform] = useState<"tiendanube" | null>(standalone ? "tiendanube" : null);
   const [basePath, setBasePath] = useState(selectedProject?.localPath ?? "");
   const [workspacePath, setWorkspacePath] = useState("");
   const [cliStatus, setCliStatus] = useState<TiendanubeCliStatus | null>(null);
@@ -368,7 +360,9 @@ function ProjectsView({ data, projectId, onSelect, cli }: { data: DashboardData;
   }, [cli]);
 
   useEffect(() => {
+    if (platform !== "tiendanube") return;
     let active = true;
+    setCliStatus(null);
     void cli.status().then((status) => {
       if (!active) return;
       setCliStatus(status);
@@ -377,7 +371,7 @@ function ProjectsView({ data, projectId, onSelect, cli }: { data: DashboardData;
       if (active) setCliStatus({ installed: false, version: null, multiStore: false });
     });
     return () => { active = false; };
-  }, [cli, loadStores]);
+  }, [cli, loadStores, platform]);
 
   useEffect(() => {
     if (!selectedAlias || !cliStatus?.multiStore) {
@@ -489,110 +483,101 @@ function ProjectsView({ data, projectId, onSelect, cli }: { data: DashboardData;
     }
   };
 
-  const steps: Array<{ action: TiendanubeCliAction; label: string; command: string; detail: string }> = [
-    { action: "pull", label: "Descarga la plantilla", command: `tiendanube theme pull --theme-id ${selectedThemeId || "ID"} --alias ${selectedAlias || "TIENDA"}`, detail: "Crea una carpeta separada y trae todos sus archivos." },
-    { action: "fork", label: "Haz fork del tema", command: "tiendanube theme fork", detail: "Libera el codigo completo del tema para poder modificarlo." },
-    { action: "watch", label: "Inicia desarrollo", command: "tiendanube theme watch", detail: "Observa archivos y sincroniza cambios con la tienda." }
-  ];
-
-  const actionLabels: Record<TiendanubeCliAction, string> = {
-    login: "Conectar tienda actual",
-    pull: "Descargar plantilla",
-    fork: "Preparar fork",
-    watch: "Iniciar watch"
-  };
-
-  const terminalLines = session?.lines.length
-    ? session.lines
-    : ["$ Tiendanube CLI listo.", "$ Conecta una tienda y selecciona una plantilla."];
   const selectedTheme = themes.find((theme) => theme.id === selectedThemeId);
   const cliAvailable = cliStatus?.installed ?? false;
+  const terminalLines = (session?.lines.length
+    ? session.lines.filter((line) => {
+      const stars = line.match(/\*/g)?.length ?? 0;
+      const nonMaskCharacters = line.replace(/[\s*_|\\/\-]/g, "");
+      return !(stars >= 8 && nonMaskCharacters.length === 0);
+    })
+    : ["$ tiendanube auth list", `${stores.length} tienda(s) autorizada(s). Selecciona una para continuar.`]
+  ).slice(-80);
+  const sessionBusy = !!session?.running;
+  const themeActionsDisabled = !cliStatus?.multiStore || sessionBusy || !selectedTheme || !selectedAlias || !!selectedTheme?.archived;
 
-  return <>
-    <PageHeading eyebrow="Workspace CLI" title="Proyectos y tiendas" description="Abre una tienda, descarga su tema y trabaja con el CLI oficial desde un entorno local controlado." />
-
-    <section className="platform-picker" aria-label="Plataforma del proyecto">
-      <button className="platform-card platform-card--active" aria-pressed="true">
-        <span className="platform-card__mark">TN</span><span><strong>Tiendanube</strong><small>Disponible · CLI oficial</small></span>
+  if (platform === null) return <>
+    <PageHeading eyebrow="Workspace CLI" title="Elige una plataforma" description="Abre el entorno de desarrollo de la plataforma donde vas a trabajar." />
+    <section className="platform-launcher" aria-label="Plataforma del proyecto">
+      <button className="platform-launcher__item platform-launcher__item--tiendanube" onClick={() => void cli.openWorkspace().catch((error) => setCliError(readableCliError(error, "No se pudo abrir la ventana de Tiendanube CLI")))}>
+        <span>TN</span><div><strong>Tiendanube</strong><small>Comprobar CLI, tiendas y plantillas</small></div><b aria-hidden="true">Abrir →</b>
       </button>
-      <button className="platform-card" disabled aria-disabled="true">
-        <span className="platform-card__mark platform-card__mark--disabled">S</span><span><strong>Shopify</strong><small>Proximamente</small></span>
+      <button className="platform-launcher__item" disabled aria-disabled="true">
+        <span>S</span><div><strong>Shopify</strong><small>Integracion deshabilitada por ahora</small></div><b aria-hidden="true">Proximamente</b>
       </button>
     </section>
+    {cliError && <p className="form-error" role="alert">{cliError}</p>}
+  </>;
+
+  return <>
+    {!standalone && <PageHeading eyebrow="Workspace CLI" title="Tiendas y plantillas" description="Explora tus tiendas autorizadas, abre una plantilla y trabaja con el CLI oficial desde una sola terminal." />}
 
     {cliStatus?.installed && !cliStatus.multiStore && <div className="notice notice--warning" role="status">
       Detectamos Tiendanube CLI {cliStatus.version}. Para mostrar varias tiendas necesitas CLI 3 o posterior y Node 24.22.1 o posterior.
     </div>}
 
-    <section className="panel partner-connect" aria-labelledby="partner-title">
-      <div><span className="panel__eyebrow">Cuenta Partner</span><h2 id="partner-title">Conecta tus tiendas sin compartir la contraseña</h2><p>Entra al Portal Partner, elige una tienda y usa Acceder al administrador. Después autoriza esa tienda con el CLI; solo tendrás que hacerlo una vez en este equipo.</p></div>
-      <div className="partner-connect__actions">
-        <button className="button" onClick={() => void cli.openPartnerPortal().catch(() => setCliError("No se pudo abrir el Portal Partner"))}>Abrir Portal Partner</button>
-        <button className="button button--primary" onClick={() => void execute("login")} disabled={!cliAvailable || !!session?.running || !basePath}>Conectar tienda actual</button>
-        <button className="text-button" onClick={() => void loadStores(true)} disabled={!cliStatus?.multiStore || storesLoading}>{storesLoading ? "Actualizando…" : "Actualizar tiendas"}</button>
-      </div>
-    </section>
-
-    <div className="store-theme-grid">
-      <section className="panel store-browser" aria-labelledby="stores-title">
-        <div className="panel__header"><div><span className="panel__eyebrow">Autorizadas en este equipo</span><h2 id="stores-title">Tiendas</h2></div><span className="inventory-count">{stores.length}</span></div>
-        {storesLoading ? <p className="inventory-state" role="status">Leyendo tiendas…</p> : stores.length ? <ul className="choice-list">
-          {stores.map((store) => <li key={store.alias}><button className={selectedAlias === store.alias ? "choice-card choice-card--selected" : "choice-card"} aria-pressed={selectedAlias === store.alias} onClick={() => { setSelectedAlias(store.alias); setSelectedThemeId(""); setWorkspacePath(""); }}><span className="choice-card__mark">TN</span><span><strong>{store.alias}</strong><small>{store.host || store.storeUrl || `Tienda #${store.storeId ?? "sin ID"}`}</small><span className="choice-card__tags">{store.isDefault && <em>Predeterminada</em>}{store.hasApi && <em>API</em>}{store.hasFtp && <em>FTP</em>}</span></span></button></li>)}
-        </ul> : <Empty>{cliStatus?.multiStore ? "No hay tiendas autorizadas. Entra por el Portal Partner y conecta la primera." : "Actualiza el CLI para activar el selector multi-tienda."}</Empty>}
-      </section>
-
-      <section className="panel store-browser" aria-labelledby="themes-title">
-        <div className="panel__header"><div><span className="panel__eyebrow">{selectedAlias || "Selecciona una tienda"}</span><h2 id="themes-title">Plantillas</h2></div><span className="inventory-count">{themes.length}</span></div>
-        {themesLoading ? <p className="inventory-state" role="status">Leyendo plantillas…</p> : themes.length ? <ul className="choice-list choice-list--themes">
-          {themes.map((theme) => <li key={theme.id}><button className={selectedThemeId === theme.id ? "choice-card choice-card--selected" : "choice-card"} aria-pressed={selectedThemeId === theme.id} onClick={() => { setSelectedThemeId(theme.id); setWorkspacePath(""); }}><span className="choice-card__mark choice-card__mark--theme">{theme.productive ? "LIVE" : "DEV"}</span><span><strong>{theme.title}</strong><small>#{theme.id} · {theme.baseTheme || theme.themeType || "tema"}{theme.version ? ` · v${theme.version}` : ""}</small><span className="choice-card__tags">{theme.productive && <em>Publicada</em>}{theme.sectionable ? <em>Ipanema</em> : <em>Clasica</em>}{theme.forked && <em>Fork</em>}{theme.archived && <em>Archivada</em>}</span></span></button></li>)}
-        </ul> : <Empty>{selectedAlias ? "La tienda no devolvio plantillas o necesita renovar su autorizacion." : "Selecciona una tienda para cargar todas sus plantillas."}</Empty>}
-      </section>
-    </div>
-
-    <div className="cli-layout">
-      <section className="panel cli-setup" aria-labelledby="cli-setup-title">
-        <div className="panel__header"><div><span className="panel__eyebrow">Workspace de plantilla</span><h2 id="cli-setup-title">Desarrolla con Tiendanube CLI</h2></div><StatusPill status={cliStatus === null ? "verificando" : cliAvailable ? `CLI ${cliStatus.version ?? "instalado"}` : "CLI no instalado"} /></div>
-        <p className="cli-intro">La aplicacion separa cada plantilla en su propia carpeta. Tu token permanece en el almacenamiento local del CLI.</p>
-
-        <div className="cli-fields">
-          <label htmlFor="cli-base-path">Carpeta base<input id="cli-base-path" name="basePath" value={basePath} onChange={(event) => setBasePath(event.target.value)} placeholder="/ruta/dentro/de/tus/proyectos" autoComplete="off" /></label>
-          <label htmlFor="cli-theme-id">Theme ID<input id="cli-theme-id" name="themeId" value={selectedThemeId} readOnly placeholder="Selecciona una plantilla" /></label>
+    <section className="cli-workbench" aria-labelledby="terminal-title">
+      <header className="cli-workbench__header">
+        <div className="terminal-lights" aria-hidden="true"><span /><span /><span /></div>
+        <div><h2 id="terminal-title">TIENDANUBE CLI</h2><span>{sessionBusy ? `${session?.action} en ejecucion` : cliStatus?.multiStore ? `Detectado: ${cliStatus.version}` : "verificando CLI"}</span></div>
+        <div className="cli-workbench__platforms" aria-label="Plataforma del proyecto">
+          <button className="terminal-platform terminal-platform--active" aria-pressed="true" onClick={() => void cli.closeWorkspace().catch((error) => setCliError(readableCliError(error, "No se pudo cerrar la ventana de Tiendanube CLI")))}>Tiendanube · volver</button>
+          <button className="terminal-platform" disabled aria-disabled="true">Shopify · proximamente</button>
         </div>
+      </header>
 
-        <ol className="cli-steps">
-          <li className={cliStatus?.multiStore ? "cli-step cli-step--done" : "cli-step"}>
-            <span className="cli-step__number">1</span><div><strong>CLI multi-tienda</strong><code>npm install -g @tiendanube/cli@latest</code><small>{cliStatus?.multiStore ? `Detectado: ${cliStatus.version}` : "Requiere CLI 3 o posterior"}</small></div>
-          </li>
-          {steps.map((step, index) => {
-            const running = session?.running && session.action === step.action;
-            const done = completed[step.action];
-            return <li className={done ? "cli-step cli-step--done" : running ? "cli-step cli-step--running" : "cli-step"} key={step.action}>
-              <span className="cli-step__number">{index + 2}</span>
-              <div><strong>{step.label}</strong><code>{step.command}</code><small>{step.detail}</small></div>
-              <button className="button button--small" onClick={() => step.action === "pull" ? void prepareAndPull() : requestAction(step.action)} disabled={!cliStatus?.multiStore || !!session?.running || !selectedTheme || !selectedAlias || (step.action !== "pull" && !workspacePath) || !!selectedTheme?.archived}>
-                {running ? "Ejecutando…" : done ? `Repetir: ${actionLabels[step.action]}` : actionLabels[step.action]}
-              </button>
-            </li>;
-          })}
-        </ol>
+      <div className="cli-workbench__brand">
+        <strong aria-hidden="true">TIENDANUBE</strong>
+        <div className="terminal-path" aria-label="Ruta actual"><span>~/stores</span><b>/</b><span>{selectedAlias || "selecciona-tienda"}</span><b>/</b><span>{selectedTheme?.title || "plantillas"}</span></div>
+      </div>
 
-        {pendingAction && <div className="cli-confirm" role="alertdialog" aria-labelledby="cli-confirm-title">
-          <strong id="cli-confirm-title">{pendingAction === "watch" ? "¿Iniciar sincronizacion automatica?" : "¿Hacer fork del tema?"}</strong>
-          <p>{pendingAction === "watch" ? "Cada archivo que guardes puede enviarse a la tienda. Revisa la tienda y el Theme ID antes de continuar." : "El fork modifica el estado remoto del tema y habilita la edicion de su codigo completo."}</p>
-          <div><button className="text-button" onClick={() => setPendingAction(null)}>Cancelar</button><button className="button button--small" onClick={() => void execute(pendingAction)}>Confirmar accion</button></div>
-        </div>}
+      {cliStatus === null && <div className="terminal-update" role="status"><span aria-hidden="true" />Comprobando version del CLI y actualizando tiendas autorizadas…</div>}
 
-        {cliError && <p className="form-error" role="alert">{cliError}</p>}
-      </section>
+      <div className="cli-workbench__toolbar">
+        <label htmlFor="cli-base-path"><span>workspace</span><input id="cli-base-path" name="basePath" value={basePath} onChange={(event) => setBasePath(event.target.value)} placeholder="/home/codefy/Tiendanube" autoComplete="off" /></label>
+        <button className="terminal-command" onClick={() => void cli.openPartnerPortal().catch(() => setCliError("No se pudo abrir el Portal Partner"))}><span>$</span> abrir portal partner</button>
+        <button className="terminal-command terminal-command--primary" onClick={() => void execute("login")} disabled={!cliAvailable || sessionBusy || !basePath}><span>$</span> conectar tienda actual</button>
+        <button className="terminal-command" onClick={() => void loadStores(true)} disabled={!cliStatus?.multiStore || storesLoading}><span>$</span> {storesLoading ? "actualizando…" : "actualizar tiendas"}</button>
+      </div>
 
-      <section className="cli-terminal" aria-labelledby="terminal-title">
-        <header className="cli-terminal__header">
-          <div className="terminal-lights" aria-hidden="true"><span /><span /><span /></div>
-          <div><h2 id="terminal-title">TIENDANUBE CLI</h2><span>{session?.running ? `${session.action} en ejecucion` : "terminal local segura"}</span></div>
-          {session?.running && session.action === "watch" && <button className="terminal-stop" onClick={() => void stopWatch()}>Detener watch</button>}
-        </header>
-        <div className="cli-terminal__brand" aria-hidden="true">TIENDANUBE</div>
-        <div className="cli-terminal__meta"><span>Tienda: {selectedAlias || "sin seleccionar"}</span><span>Tema: {selectedTheme?.title || selectedThemeId || "sin seleccionar"}</span><span>Ruta: {workspacePath || "se creara al descargar"}</span></div>
+      <div className="terminal-explorer">
+        <section className="terminal-pane terminal-pane--stores" aria-labelledby="stores-title">
+          <header><div><span>01</span><h3 id="stores-title">Tiendas autorizadas</h3></div><b>{stores.length}</b></header>
+          {storesLoading ? <p className="terminal-state" role="status">Leyendo credenciales locales…</p> : stores.length ? <ul className="terminal-list">
+            {stores.map((store) => <li key={store.alias}><button className={selectedAlias === store.alias ? "terminal-row terminal-row--selected" : "terminal-row"} aria-pressed={selectedAlias === store.alias} onClick={() => { setSelectedAlias(store.alias); setSelectedThemeId(""); setWorkspacePath(""); }}><span className="terminal-row__prompt">{selectedAlias === store.alias ? "❯" : "·"}</span><span><strong>{store.alias}</strong><small>{store.host || store.storeUrl || `Tienda #${store.storeId ?? "sin ID"}`}</small></span><span className="terminal-tags">{store.isDefault && <em>default</em>}{store.hasApi && <em>api</em>}{store.hasFtp && <em>ftp</em>}</span></button></li>)}
+          </ul> : <div className="terminal-empty"><code>$ tiendanube auth list</code><p>No hay tiendas autorizadas. Abre el Portal Partner y conecta la primera.</p></div>}
+        </section>
+
+        <section className="terminal-pane terminal-pane--themes" aria-labelledby="themes-title">
+          <header><div><span>02</span><h3 id="themes-title">Plantillas</h3></div><b>{themes.length}</b></header>
+          {themesLoading ? <p className="terminal-state" role="status">Consultando plantillas de {selectedAlias}…</p> : themes.length ? <ul className="terminal-list">
+            {themes.map((theme) => <li key={theme.id}><button className={selectedThemeId === theme.id ? "terminal-row terminal-row--selected" : "terminal-row"} aria-pressed={selectedThemeId === theme.id} onClick={() => { setSelectedThemeId(theme.id); setWorkspacePath(""); }}><span className="terminal-row__prompt">{selectedThemeId === theme.id ? "❯" : "·"}</span><span><strong>{theme.title}</strong><small>#{theme.id} · {theme.baseTheme || theme.themeType || "tema"}{theme.version ? ` · v${theme.version}` : ""}</small></span><span className="terminal-tags">{theme.productive && <em>live</em>}{theme.sectionable ? <em>ipanema</em> : <em>clasica</em>}{theme.forked && <em>fork</em>}{theme.archived && <em>archivada</em>}</span></button></li>)}
+          </ul> : <div className="terminal-empty"><code>$ tiendanube theme list {selectedAlias ? `--alias ${selectedAlias}` : ""}</code><p>{selectedAlias ? "Esta tienda no devolvio plantillas o necesita renovar su autorizacion." : "Selecciona una tienda para ver todas sus plantillas."}</p></div>}
+        </section>
+
+        <section className="terminal-pane terminal-pane--actions" aria-labelledby="theme-actions-title">
+          <header><div><span>03</span><h3 id="theme-actions-title">Workspace</h3></div>{selectedTheme && <b>#{selectedTheme.id}</b>}</header>
+          {selectedTheme ? <div className="theme-terminal-detail">
+            <div><span className={selectedTheme.productive ? "theme-state theme-state--live" : "theme-state"}>{selectedTheme.productive ? "LIVE" : "DEV"}</span><div><strong>{selectedTheme.title}</strong><small>{selectedTheme.sectionable ? "Tema seccionable Ipanema" : "Tema clasico · FTP pendiente"}</small></div></div>
+            <dl><div><dt>tienda</dt><dd>{selectedAlias}</dd></div><div><dt>ruta</dt><dd>{workspacePath || "se creara al descargar"}</dd></div></dl>
+            <div className="terminal-actions">
+              <button onClick={() => void prepareAndPull()} disabled={themeActionsDisabled || !selectedTheme.sectionable}>{session?.running && session.action === "pull" ? "descargando…" : completed.pull ? "descargar de nuevo" : "Descargar plantilla"}<code>theme pull</code></button>
+              <button onClick={() => requestAction("fork")} disabled={themeActionsDisabled || !workspacePath}>{completed.fork ? "preparar otro fork" : "Preparar fork"}<code>theme fork</code></button>
+              <button onClick={() => requestAction("watch")} disabled={themeActionsDisabled || !workspacePath}>{session?.running && session.action === "watch" ? "watch activo" : "Iniciar watch"}<code>theme watch</code></button>
+            </div>
+            {session?.running && session.action === "watch" && <button className="terminal-stop" onClick={() => void stopWatch()}>Detener watch</button>}
+          </div> : <div className="terminal-empty"><code>$ cd tienda/plantilla</code><p>Selecciona una plantilla para preparar su carpeta y ver sus comandos.</p></div>}
+
+          {pendingAction && <div className="cli-confirm" role="alertdialog" aria-labelledby="cli-confirm-title">
+            <strong id="cli-confirm-title">{pendingAction === "watch" ? "¿Iniciar sincronizacion automatica?" : "¿Hacer fork del tema?"}</strong>
+            <p>{pendingAction === "watch" ? "Cada archivo guardado puede enviarse a la tienda seleccionada." : "El fork modifica el estado remoto del tema y habilita su codigo completo."}</p>
+            <div><button className="text-button" onClick={() => setPendingAction(null)}>Cancelar</button><button className="button button--small" onClick={() => void execute(pendingAction)}>Confirmar accion</button></div>
+          </div>}
+        </section>
+      </div>
+
+      <section className="terminal-session" aria-labelledby="terminal-session-title">
+        <header><h3 id="terminal-session-title">Salida de sesion</h3><span>{sessionBusy ? "● proceso activo" : "○ listo"}</span></header>
         <div className="cli-terminal__output" role="log" aria-live="polite" aria-relevant="additions text">
           {terminalLines.map((line, index) => <div key={`${index}-${line}`}><span aria-hidden="true">›</span><pre>{line}</pre></div>)}
         </div>
@@ -601,12 +586,14 @@ function ProjectsView({ data, projectId, onSelect, cli }: { data: DashboardData;
           <div><input id="cli-input" name="cliInput" type={session.action === "login" ? "password" : "text"} autoComplete="off" maxLength={8_192} required placeholder={session.action === "login" ? "Pega el token mostrado por Tiendanube" : "Escribe la respuesta y presiona Enviar"} /><button className="button button--small">Enviar al CLI</button></div>
         </form>}
       </section>
-    </div>
 
-    <section className="project-list-section">
-      <div className="panel__header"><div><span className="panel__eyebrow">Contexto local</span><h2>Proyectos registrados</h2></div></div>
-      <div className="card-grid">{data.projects.map((project) => <article className={project.id === projectId ? "entity-card entity-card--selected" : "entity-card"} key={project.id}><div className="entity-card__icon"><Icon name="folder" /></div><div><h2>{project.name}</h2><p className="mono">{project.localPath}</p><p>{project.remoteOrigin || "Sin remoto configurado"}</p></div><div className="entity-card__footer"><StatusPill status={project.pushPolicy === "always" ? "push automatico" : "push manual"} /><button className="text-button" onClick={() => onSelect(project.id)}>{project.id === projectId ? "Contexto activo" : "Usar contexto"}</button></div></article>)}{!data.projects.length && <Empty>No hay proyectos registrados. Crea primero una carpeta local para descargar el tema.</Empty>}</div>
+      {cliError && <p className="terminal-error" role="alert">error: {cliError}</p>}
     </section>
+
+    {!standalone && <section className="project-list-section">
+      <div className="panel__header"><div><span className="panel__eyebrow">Contexto local</span><h2>Repositorios registrados</h2></div></div>
+      <div className="project-context-list">{data.projects.map((project) => <button className={project.id === projectId ? "project-context-row project-context-row--selected" : "project-context-row"} key={project.id} onClick={() => onSelect(project.id)}><span><strong>{project.name}</strong><small>{project.localPath}</small></span><StatusPill status={project.id === projectId ? "contexto activo" : project.pushPolicy === "always" ? "push automatico" : "push manual"} /></button>)}{!data.projects.length && <p className="terminal-state">No hay repositorios registrados; puedes autorizar y descargar plantillas en la carpeta base indicada arriba.</p>}</div>
+    </section>}
   </>;
 }
 

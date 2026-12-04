@@ -50,6 +50,8 @@ function mockCli() {
       { id: "14828609", title: "Tema clasico", baseTheme: null, variant: null, version: null, themeType: "legacy", productive: false, forked: false, archived: false, sectionable: false }
     ]),
     openPartnerPortal: vi.fn(async () => undefined),
+    openWorkspace: vi.fn(async () => undefined),
+    closeWorkspace: vi.fn(async () => undefined),
     prepareWorkspace,
     start,
     poll: vi.fn<TiendanubeCliClient["poll"]>(async (sessionId) => ({ sessionId, action: "watch", running: true, exitCode: null, lines: [] })),
@@ -60,28 +62,28 @@ function mockCli() {
 }
 
 describe("App", () => {
-  it("muestra datos reales y permite navegar con controles nombrados", async () => {
+  it("muestra datos reales y abre Tiendanube en una ventana dedicada", async () => {
     const { api } = mockApi();
-    render(<App api={api} />);
+    const { cli } = mockCli();
+    render(<App api={api} cli={cli} />);
     expect(await screen.findByRole("heading", { name: "Todo listo para trabajar" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
-    expect(screen.getByRole("heading", { name: "Proyectos y tiendas" })).toBeInTheDocument();
-    expect(screen.getByText("/workspace/mi-tienda")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Elige una plataforma" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Tiendanube/u }));
+    expect(cli.openWorkspace).toHaveBeenCalledOnce();
   });
 
   it("muestra tiendas y plantillas, mantiene Shopify deshabilitado y prepara pull aislado", async () => {
     const { api } = mockApi();
     const { cli, start, prepareWorkspace } = mockCli();
-    render(<App api={api} cli={cli} />);
-    await screen.findByRole("heading", { name: "Todo listo para trabajar" });
-    await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
+    render(<App api={api} cli={cli} standalone />);
 
     expect(screen.getByRole("button", { name: /Shopify/u })).toBeDisabled();
     expect(screen.getByRole("heading", { name: "TIENDANUBE CLI" })).toBeInTheDocument();
     expect(await screen.findByText("Detectado: 3.1.0")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /mi-tienda/u })).toHaveAttribute("aria-pressed", "true");
     expect(await screen.findByRole("button", { name: /Ipanema publicado/u })).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(screen.getByRole("button", { name: "Descargar plantilla" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Descargar plantilla/u }));
 
     await waitFor(() => expect(prepareWorkspace).toHaveBeenCalledWith({ basePath: "/workspace/mi-tienda", alias: "mi-tienda", themeId: "14828608" }));
     await waitFor(() => expect(start).toHaveBeenCalledWith({
@@ -96,13 +98,11 @@ describe("App", () => {
   it("pide confirmacion antes de iniciar watch", async () => {
     const { api } = mockApi();
     const { cli, start } = mockCli();
-    render(<App api={api} cli={cli} />);
-    await screen.findByRole("heading", { name: "Todo listo para trabajar" });
-    await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
+    render(<App api={api} cli={cli} standalone />);
     await screen.findByText("Detectado: 3.1.0");
     await screen.findByRole("button", { name: /Ipanema publicado/u });
-    await userEvent.click(screen.getByRole("button", { name: "Descargar plantilla" }));
-    await userEvent.click(screen.getByRole("button", { name: "Iniciar watch" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Descargar plantilla/u }));
+    await userEvent.click(screen.getByRole("button", { name: /^Iniciar watch/u }));
 
     expect(screen.getByRole("alertdialog", { name: "¿Iniciar sincronizacion automatica?" })).toBeInTheDocument();
     expect(start).not.toHaveBeenCalledWith(expect.objectContaining({ action: "watch" }));
@@ -119,9 +119,7 @@ describe("App", () => {
     const { api } = mockApi();
     const { cli } = mockCli();
     cli.status = vi.fn(async () => ({ installed: true, version: "2.5.1", multiStore: false }));
-    render(<App api={api} cli={cli} />);
-    await screen.findByRole("heading", { name: "Todo listo para trabajar" });
-    await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
+    render(<App api={api} cli={cli} standalone />);
     expect(await screen.findByText(/necesitas CLI 3 o posterior/u)).toBeInTheDocument();
     expect(cli.stores).not.toHaveBeenCalled();
   });
@@ -130,11 +128,9 @@ describe("App", () => {
     const { api } = mockApi();
     const { cli } = mockCli();
     cli.start = vi.fn(async () => { throw "workspace_unavailable"; });
-    render(<App api={api} cli={cli} />);
-    await screen.findByRole("heading", { name: "Todo listo para trabajar" });
-    await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
+    render(<App api={api} cli={cli} standalone />);
     await screen.findByText("Detectado: 3.1.0");
-    await userEvent.click(screen.getByRole("button", { name: "Conectar tienda actual" }));
+    await userEvent.click(screen.getByRole("button", { name: /conectar tienda actual/u }));
     expect(await screen.findByRole("alert")).toHaveTextContent("La carpeta base no existe");
   });
 

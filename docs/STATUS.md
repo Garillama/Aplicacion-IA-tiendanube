@@ -10,19 +10,18 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: QA conectado del selector Partner (hito 014).
+- Hito activo: 016 (ventana TIENDANUBE CLI).
 - Estado: interfaz React y shell Tauri compilados y verificados en Linux.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: `pnpm check`, 80 pruebas backend + 12 desktop + 11
-  Rust, build web/release Tauri, smoke Docker de 23 grupos y arranque grafico
-  controlado. Proyectos precarga en segundo plano, reutiliza metadata en memoria
-  y mueve las consultas CLI fuera del hilo de interfaz.
-- Tarea activa: QA conectado del selector Partner del hito 014; el hito 015 ya
-  esta publicado.
-- Siguiente accion exacta: el propietario autoriza una tienda desde Proyectos y
-  comprueba la carga real de sus plantillas.
+- Ultimo punto verificado: `pnpm check`, 13 pruebas desktop + 11 Rust, build
+  web/release Tauri y arranque grafico controlado. Tiendanube abre en una ventana
+  dedicada, consulta CLI/tiendas al iniciar y restaura la principal al cerrarse.
+- Tarea activa: verificar la ventana dedicada y continuar el QA conectado del
+  selector Partner del hito 014.
+- Siguiente accion exacta: abrir Tiendanube desde Proyectos, autorizar una tienda
+  y comprobar la carga real de sus plantillas en la terminal independiente.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `518ebf8`.
+- Ultimo commit funcional remoto: `37f8ce3`.
 
 ## Hoja de ruta
 
@@ -168,6 +167,16 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Mantener refresh explicito con invalidacion.
 - [x] Suite completa, build release y revision local.
 - [x] Commit y push (`44d50aa`).
+
+### 016 — Ventana TIENDANUBE CLI
+
+- [x] Selector de plataforma en la ventana principal.
+- [x] Ventana Tauri independiente con retorno seguro a la principal.
+- [x] Explorador terminal de tiendas, plantillas y workspace.
+- [x] Comprobacion inicial de CLI y actualizacion de tiendas.
+- [x] Salida CLI acotada sin ruido repetitivo del token.
+- [x] Pruebas React y compilacion TypeScript/Rust.
+- [ ] QA conectado con una tienda real autorizada.
 
 ## Decisiones vigentes
 

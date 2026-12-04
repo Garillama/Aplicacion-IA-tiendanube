@@ -1,0 +1,11 @@
+# Tareas
+
+- [x] Crear y cerrar la ventana Tauri dedicada.
+- [x] Restaurar la ventana principal al salir.
+- [x] Mostrar selector de plataforma antes de iniciar el CLI.
+- [x] Integrar tiendas, plantillas y acciones en una terminal.
+- [x] Mostrar comprobacion inicial del CLI y tiendas.
+- [x] Filtrar ruido repetitivo del token enmascarado.
+- [x] Mantener responsive, foco visible y controles semanticos.
+- [x] Actualizar pruebas React y permisos de ventana.
+- [ ] Ejecutar QA conectado con una tienda real autorizada.

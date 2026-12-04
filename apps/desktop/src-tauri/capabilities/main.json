@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-local-only",
   "description": "Ventana principal sin plugins de shell, filesystem o red remota.",
-  "windows": ["main"],
+  "windows": ["main", "tiendanube-cli"],
   "permissions": []
 }

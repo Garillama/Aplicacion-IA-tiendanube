@@ -14,7 +14,9 @@ use std::{
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tauri::State;
+use tauri::{
+    AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 
 const MAX_REQUEST_BYTES: usize = 1_000_000;
 const MAX_RESPONSE_BYTES: usize = 5_000_000;
@@ -616,6 +618,53 @@ fn tiendanube_open_partner_portal() -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn tiendanube_open_workspace(app: AppHandle, current: WebviewWindow) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("tiendanube-cli") {
+        existing.show().map_err(|_| "cli_window_show_failed")?;
+        existing
+            .set_focus()
+            .map_err(|_| "cli_window_focus_failed")?;
+        current.hide().map_err(|_| "main_window_hide_failed")?;
+        return Ok(());
+    }
+
+    let terminal = WebviewWindowBuilder::new(
+        &app,
+        "tiendanube-cli",
+        WebviewUrl::App("index.html?view=tiendanube".into()),
+    )
+    .title("TIENDANUBE CLI")
+    .inner_size(1280.0, 820.0)
+    .min_inner_size(760.0, 600.0)
+    .center()
+    .build()
+    .map_err(|_| "cli_window_create_failed")?;
+
+    let return_app = app.clone();
+    terminal.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            if let Some(main) = return_app.get_webview_window("main") {
+                let _ = main.show();
+                let _ = main.set_focus();
+            }
+        }
+    });
+    current.hide().map_err(|_| "main_window_hide_failed")?;
+    Ok(())
+}
+
+#[tauri::command]
+fn tiendanube_close_workspace(app: AppHandle, current: WebviewWindow) -> Result<(), String> {
+    if let Some(main) = app.get_webview_window("main") {
+        main.show().map_err(|_| "main_window_show_failed")?;
+        main.set_focus().map_err(|_| "main_window_focus_failed")?;
+    }
+    current
+        .close()
+        .map_err(|_| "cli_window_close_failed".to_owned())
+}
+
+#[tauri::command]
 fn tiendanube_prepare_theme_workspace(
     request: PrepareThemeWorkspaceRequest,
 ) -> Result<PreparedThemeWorkspace, String> {
@@ -830,6 +879,8 @@ pub fn run() {
             tiendanube_cli_stores,
             tiendanube_cli_themes,
             tiendanube_open_partner_portal,
+            tiendanube_open_workspace,
+            tiendanube_close_workspace,
             tiendanube_prepare_theme_workspace,
             tiendanube_cli_start,
             tiendanube_cli_poll,
