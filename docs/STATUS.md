@@ -10,10 +10,10 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: 015 (rendimiento de Proyectos).
+- Hito activo: QA conectado del selector Partner (hito 014).
 - Estado: interfaz React y shell Tauri compilados y verificados en Linux.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: `pnpm check`, 80 pruebas backend + 12 desktop + 10
+- Ultimo punto verificado: `pnpm check`, 80 pruebas backend + 12 desktop + 11
   Rust, build web/release Tauri, smoke Docker de 23 grupos y arranque grafico
   controlado. Proyectos precarga en segundo plano, reutiliza metadata en memoria
   y mueve las consultas CLI fuera del hilo de interfaz.
@@ -22,7 +22,7 @@ dispositivo debe volver a conectar sus cuentas.
 - Siguiente accion exacta: el propietario autoriza una tienda desde Proyectos y
   comprueba la carga real de sus plantillas.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `44d50aa`.
+- Ultimo commit funcional remoto: `518ebf8`.
 
 ## Hoja de ruta
 
@@ -156,6 +156,7 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Preparar carpeta separada y descargar la plantilla elegida.
 - [x] Pruebas, build y revision local.
 - [x] Commit y push de la implementacion local (`a4765bc`).
+- [x] Corregir login para CLI 3.1 eliminando el argumento obsoleto `--default-browser`.
 - [ ] QA con una tienda autorizada por el propietario.
 
 ### 015 — Rendimiento de Proyectos

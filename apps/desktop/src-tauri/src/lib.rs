@@ -422,6 +422,14 @@ fn cli_command(binary: &Path) -> Command {
     command
 }
 
+fn login_arguments(multi_store: bool) -> Vec<String> {
+    if multi_store {
+        vec!["auth".into(), "login".into(), "--no-link".into()]
+    } else {
+        vec!["theme".into(), "authorize".into()]
+    }
+}
+
 fn run_cli_json(binary: &Path, arguments: &[String], error_code: &str) -> Result<Value, String> {
     let output = cli_command(binary)
         .args(arguments)
@@ -647,16 +655,7 @@ fn tiendanube_cli_start(
     let mut arguments = vec!["theme".to_owned()];
     match request.action {
         TiendanubeCliAction::Login => {
-            if tiendanube_cli_status_blocking().multi_store {
-                arguments = vec![
-                    "auth".into(),
-                    "login".into(),
-                    "--no-link".into(),
-                    "--default-browser".into(),
-                ];
-            } else {
-                arguments.push("authorize".into());
-            }
+            arguments = login_arguments(tiendanube_cli_status_blocking().multi_store);
         }
         TiendanubeCliAction::Pull => {
             arguments.extend([
@@ -892,6 +891,15 @@ mod tests {
         assert_eq!(cli_major_version("3.1.0"), Some(3));
         assert_eq!(cli_major_version("v24.22.1"), Some(24));
         assert_eq!(cli_major_version("invalid"), None);
+    }
+
+    #[test]
+    fn uses_supported_login_arguments_for_cli_v3() {
+        assert_eq!(login_arguments(true), vec!["auth", "login", "--no-link"]);
+        assert!(!login_arguments(true)
+            .iter()
+            .any(|argument| argument == "--default-browser"));
+        assert_eq!(login_arguments(false), vec!["theme", "authorize"]);
     }
 
     #[test]
