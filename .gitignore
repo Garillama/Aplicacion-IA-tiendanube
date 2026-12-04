@@ -11,4 +11,5 @@ coverage/
 *.log
 *.tsbuildinfo
 .DS_Store
+**/.nuvem
 

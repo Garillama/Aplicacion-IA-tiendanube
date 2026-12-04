@@ -10,4 +10,5 @@ artifacts
 coverage
 docs
 *.log
+**/.nuvem
 

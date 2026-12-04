@@ -18,6 +18,8 @@ use tauri::State;
 
 const MAX_REQUEST_BYTES: usize = 1_000_000;
 const MAX_RESPONSE_BYTES: usize = 5_000_000;
+const MAX_CLI_JSON_BYTES: usize = 2_000_000;
+const PARTNER_PORTAL_URL: &str = "https://partners.tiendanube.com/";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,12 +40,13 @@ struct LocalConfig {
     port: u16,
     session_token: String,
     projects_host_root: PathBuf,
+    tiendanube_cli_bin: PathBuf,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum TiendanubeCliAction {
-    Authorize,
+    Login,
     Pull,
     Fork,
     Watch,
@@ -55,6 +58,7 @@ struct TiendanubeCliStartRequest {
     action: TiendanubeCliAction,
     workspace_path: String,
     theme_id: Option<String>,
+    alias: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -62,6 +66,50 @@ struct TiendanubeCliStartRequest {
 struct TiendanubeCliStatus {
     installed: bool,
     version: Option<String>,
+    multi_store: bool,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct TiendanubeStore {
+    alias: String,
+    store_id: Option<String>,
+    store_url: Option<String>,
+    host: Option<String>,
+    has_api: bool,
+    has_ftp: bool,
+    is_default: bool,
+    current_folder: bool,
+    last_used_at: Option<String>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct TiendanubeTheme {
+    id: String,
+    title: String,
+    base_theme: Option<String>,
+    variant: Option<String>,
+    version: Option<String>,
+    theme_type: Option<String>,
+    productive: bool,
+    forked: bool,
+    archived: bool,
+    sectionable: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PrepareThemeWorkspaceRequest {
+    base_path: String,
+    alias: String,
+    theme_id: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreparedThemeWorkspace {
+    path: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -208,10 +256,15 @@ fn load_local_config() -> Result<LocalConfig, String> {
         .get("PROJECTS_ROOT_HOST")
         .map(PathBuf::from)
         .ok_or("projects_root_missing")?;
+    let tiendanube_cli_bin = values
+        .get("TIENDANUBE_CLI_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("tiendanube"));
     Ok(LocalConfig {
         port,
         session_token,
         projects_host_root,
+        tiendanube_cli_bin,
     })
 }
 
@@ -237,6 +290,151 @@ fn validate_theme_id(theme_id: Option<&str>) -> Result<&str, String> {
         return Err("invalid_theme_id".into());
     }
     Ok(value)
+}
+
+fn validate_alias(alias: Option<&str>) -> Result<Option<&str>, String> {
+    let Some(value) = alias else {
+        return Ok(None);
+    };
+    if value.is_empty()
+        || value.len() > 64
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err("invalid_store_alias".into());
+    }
+    Ok(Some(value))
+}
+
+fn cli_major_version(version: &str) -> Option<u32> {
+    version
+        .trim()
+        .trim_start_matches('v')
+        .split('.')
+        .next()?
+        .parse()
+        .ok()
+}
+
+fn value_as_string(value: Option<&Value>) -> Option<String> {
+    match value {
+        Some(Value::String(value)) if !value.is_empty() => Some(value.clone()),
+        Some(Value::Number(value)) => Some(value.to_string()),
+        _ => None,
+    }
+}
+
+fn parse_stores(value: &Value) -> Result<Vec<TiendanubeStore>, String> {
+    let identities = value
+        .get("identities")
+        .and_then(Value::as_array)
+        .ok_or("cli_stores_invalid_json")?;
+    identities
+        .iter()
+        .map(|identity| {
+            let alias = value_as_string(identity.get("alias")).ok_or("cli_store_missing_alias")?;
+            let tokens = identity
+                .get("tokens")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>())
+                .unwrap_or_default();
+            Ok(TiendanubeStore {
+                alias,
+                store_id: value_as_string(identity.get("storeId")),
+                store_url: value_as_string(identity.get("storeUrl")),
+                host: value_as_string(identity.get("host")),
+                has_api: tokens.contains(&"api"),
+                has_ftp: tokens.contains(&"ftp"),
+                is_default: identity
+                    .get("default")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                current_folder: identity
+                    .get("currentFolder")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                last_used_at: value_as_string(identity.get("lastUsedAt")),
+            })
+        })
+        .collect()
+}
+
+fn parse_themes(value: &Value) -> Result<Vec<TiendanubeTheme>, String> {
+    let themes = value
+        .get("themes")
+        .and_then(Value::as_array)
+        .ok_or("cli_themes_invalid_json")?;
+    themes
+        .iter()
+        .map(|theme| {
+            let id = value_as_string(theme.get("theme_id")).ok_or("cli_theme_missing_id")?;
+            let theme_type = value_as_string(theme.get("base_theme_type"));
+            let sectionable = theme
+                .get("is_sectionable")
+                .and_then(Value::as_bool)
+                .unwrap_or_else(|| {
+                    theme_type.as_deref().is_some_and(|kind| {
+                        let kind = kind.to_ascii_lowercase();
+                        kind.contains("section") || kind.contains("ipanema")
+                    })
+                });
+            Ok(TiendanubeTheme {
+                id,
+                title: value_as_string(theme.get("title"))
+                    .unwrap_or_else(|| "Tema sin titulo".into()),
+                base_theme: value_as_string(theme.get("base_theme")),
+                variant: value_as_string(theme.get("base_theme_variant")),
+                version: value_as_string(theme.get("version"))
+                    .or_else(|| value_as_string(theme.get("theme_version"))),
+                theme_type,
+                productive: theme
+                    .get("is_productive")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                forked: theme
+                    .get("forked")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                archived: theme
+                    .get("archived")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                sectionable,
+            })
+        })
+        .collect()
+}
+
+fn cli_command(binary: &Path) -> Command {
+    let mut command = Command::new(binary);
+    if let Some(parent) = binary
+        .parent()
+        .filter(|parent| parent.join("node").is_file())
+    {
+        let current = std::env::var_os("PATH").unwrap_or_default();
+        let mut paths = vec![parent.to_path_buf()];
+        paths.extend(std::env::split_paths(&current));
+        if let Ok(path) = std::env::join_paths(paths) {
+            command.env("PATH", path);
+        }
+    }
+    command
+}
+
+fn run_cli_json(binary: &Path, arguments: &[String], error_code: &str) -> Result<Value, String> {
+    let output = cli_command(binary)
+        .args(arguments)
+        .env("NO_COLOR", "1")
+        .output()
+        .map_err(|_| "tiendanube_cli_unavailable")?;
+    if !output.status.success() {
+        return Err(error_code.into());
+    }
+    if output.stdout.len() > MAX_CLI_JSON_BYTES {
+        return Err("cli_json_too_large".into());
+    }
+    serde_json::from_slice(&output.stdout).map_err(|_| error_code.into())
 }
 
 fn validate_cli_input(value: &str) -> Result<(), String> {
@@ -316,16 +514,108 @@ fn new_session_id() -> String {
 
 #[tauri::command]
 fn tiendanube_cli_status() -> TiendanubeCliStatus {
-    match Command::new("tiendanube").arg("--version").output() {
-        Ok(output) if output.status.success() => TiendanubeCliStatus {
-            installed: true,
-            version: Some(String::from_utf8_lossy(&output.stdout).trim().to_owned()),
-        },
+    let binary = load_local_config()
+        .map(|config| config.tiendanube_cli_bin)
+        .unwrap_or_else(|_| PathBuf::from("tiendanube"));
+    match cli_command(&binary).arg("--version").output() {
+        Ok(output) if output.status.success() => {
+            let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            TiendanubeCliStatus {
+                installed: true,
+                multi_store: cli_major_version(&version).is_some_and(|major| major >= 3),
+                version: Some(version),
+            }
+        }
         _ => TiendanubeCliStatus {
             installed: false,
             version: None,
+            multi_store: false,
         },
     }
+}
+
+#[tauri::command]
+fn tiendanube_cli_stores() -> Result<Vec<TiendanubeStore>, String> {
+    let config = load_local_config()?;
+    let status = tiendanube_cli_status();
+    if !status.multi_store {
+        return Err("cli_multi_store_upgrade_required".into());
+    }
+    let value = run_cli_json(
+        &config.tiendanube_cli_bin,
+        &[
+            "auth".into(),
+            "list".into(),
+            "--json".into(),
+            "--no-verify".into(),
+        ],
+        "cli_stores_unavailable",
+    )?;
+    parse_stores(&value)
+}
+
+#[tauri::command]
+fn tiendanube_cli_themes(alias: String) -> Result<Vec<TiendanubeTheme>, String> {
+    validate_alias(Some(&alias))?;
+    let config = load_local_config()?;
+    let value = run_cli_json(
+        &config.tiendanube_cli_bin,
+        &[
+            "theme".into(),
+            "list".into(),
+            "--json".into(),
+            "--alias".into(),
+            alias,
+        ],
+        "cli_themes_unavailable",
+    )?;
+    parse_themes(&value)
+}
+
+#[tauri::command]
+fn tiendanube_open_partner_portal() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let mut command = Command::new("xdg-open");
+    #[cfg(target_os = "macos")]
+    let mut command = Command::new("open");
+    #[cfg(target_os = "windows")]
+    return Err("partner_portal_open_unsupported".into());
+
+    #[cfg(not(target_os = "windows"))]
+    command
+        .arg(PARTNER_PORTAL_URL)
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "partner_portal_open_failed".into())
+}
+
+#[tauri::command]
+fn tiendanube_prepare_theme_workspace(
+    request: PrepareThemeWorkspaceRequest,
+) -> Result<PreparedThemeWorkspace, String> {
+    let config = load_local_config()?;
+    let base = validate_workspace(&config.projects_host_root, &request.base_path)?;
+    let alias = validate_alias(Some(&request.alias))?.ok_or("invalid_store_alias")?;
+    let theme_id = validate_theme_id(Some(&request.theme_id))?;
+    let alias_path = base.join(alias);
+    if !alias_path.exists() {
+        fs::create_dir(&alias_path).map_err(|_| "workspace_create_failed")?;
+    }
+    let alias_path = fs::canonicalize(alias_path).map_err(|_| "workspace_create_failed")?;
+    if !alias_path.starts_with(&base) || !alias_path.is_dir() {
+        return Err("workspace_outside_projects_root".into());
+    }
+    let theme_path = alias_path.join(format!("theme-{theme_id}"));
+    if !theme_path.exists() {
+        fs::create_dir(&theme_path).map_err(|_| "workspace_create_failed")?;
+    }
+    let theme_path = fs::canonicalize(theme_path).map_err(|_| "workspace_create_failed")?;
+    if !theme_path.starts_with(&alias_path) || !theme_path.is_dir() {
+        return Err("workspace_outside_projects_root".into());
+    }
+    Ok(PreparedThemeWorkspace {
+        path: theme_path.to_string_lossy().into_owned(),
+    })
 }
 
 #[tauri::command]
@@ -335,9 +625,21 @@ fn tiendanube_cli_start(
 ) -> Result<TiendanubeCliSession, String> {
     let config = load_local_config()?;
     let workspace = validate_workspace(&config.projects_host_root, &request.workspace_path)?;
+    let alias = validate_alias(request.alias.as_deref())?;
     let mut arguments = vec!["theme".to_owned()];
     match request.action {
-        TiendanubeCliAction::Authorize => arguments.push("authorize".into()),
+        TiendanubeCliAction::Login => {
+            if tiendanube_cli_status().multi_store {
+                arguments = vec![
+                    "auth".into(),
+                    "login".into(),
+                    "--no-link".into(),
+                    "--default-browser".into(),
+                ];
+            } else {
+                arguments.push("authorize".into());
+            }
+        }
         TiendanubeCliAction::Pull => {
             arguments.extend([
                 "pull".into(),
@@ -348,6 +650,12 @@ fn tiendanube_cli_start(
         TiendanubeCliAction::Fork => arguments.push("fork".into()),
         TiendanubeCliAction::Watch => arguments.push("watch".into()),
     }
+    if let Some(alias) = alias {
+        if !tiendanube_cli_status().multi_store {
+            return Err("cli_multi_store_upgrade_required".into());
+        }
+        arguments.extend(["--alias".into(), alias.into()]);
+    }
 
     let mut sessions = state.sessions.lock().map_err(|_| "cli_state_unavailable")?;
     sessions.retain(|_, entry| entry.child.try_wait().ok().flatten().is_none());
@@ -355,7 +663,7 @@ fn tiendanube_cli_start(
         return Err("cli_session_limit".into());
     }
 
-    let mut child = Command::new("tiendanube")
+    let mut child = cli_command(&config.tiendanube_cli_bin)
         .args(arguments)
         .current_dir(workspace)
         .env("NO_COLOR", "1")
@@ -502,6 +810,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             api_request,
             tiendanube_cli_status,
+            tiendanube_cli_stores,
+            tiendanube_cli_themes,
+            tiendanube_open_partner_portal,
+            tiendanube_prepare_theme_workspace,
             tiendanube_cli_start,
             tiendanube_cli_poll,
             tiendanube_cli_input,
@@ -555,6 +867,73 @@ mod tests {
             assert!(validate_theme_id(value).is_err());
         }
         assert!(validate_theme_id(Some(&"1".repeat(33))).is_err());
+    }
+
+    #[test]
+    fn detects_multi_store_cli_versions() {
+        assert_eq!(cli_major_version("3.1.0"), Some(3));
+        assert_eq!(cli_major_version("v24.22.1"), Some(24));
+        assert_eq!(cli_major_version("invalid"), None);
+    }
+
+    #[test]
+    fn validates_safe_store_aliases() {
+        for alias in ["mi-tienda", "store_2", "ABC123"] {
+            assert_eq!(validate_alias(Some(alias)), Ok(Some(alias)));
+        }
+        for alias in ["", "../tienda", "tienda local", "tienda/otra"] {
+            assert!(validate_alias(Some(alias)).is_err());
+        }
+    }
+
+    #[test]
+    fn sanitizes_stores_from_cli_json() {
+        let value = serde_json::json!({
+            "credentialsFile": "/private/credentials.json",
+            "identities": [{
+                "alias": "mi-tienda",
+                "storeId": 123,
+                "storeUrl": "https://mi-tienda.mitiendanube.com",
+                "host": "mi-tienda.mitiendanube.com",
+                "tokens": ["api"],
+                "default": true,
+                "currentFolder": false,
+                "lastUsedAt": null
+            }]
+        });
+        assert_eq!(
+            parse_stores(&value),
+            Ok(vec![TiendanubeStore {
+                alias: "mi-tienda".into(),
+                store_id: Some("123".into()),
+                store_url: Some("https://mi-tienda.mitiendanube.com".into()),
+                host: Some("mi-tienda.mitiendanube.com".into()),
+                has_api: true,
+                has_ftp: false,
+                is_default: true,
+                current_folder: false,
+                last_used_at: None,
+            }])
+        );
+    }
+
+    #[test]
+    fn parses_theme_inventory_from_cli_json() {
+        let value = serde_json::json!({ "themes": [{
+            "theme_id": 456,
+            "title": "Rediseño",
+            "base_theme": "ipanema",
+            "base_theme_type": "sections",
+            "version": "3.0.0",
+            "is_productive": true,
+            "forked": false,
+            "archived": false
+        }] });
+        let themes = parse_themes(&value).expect("themes validos");
+        assert_eq!(themes.len(), 1);
+        assert_eq!(themes[0].id, "456");
+        assert!(themes[0].productive);
+        assert!(themes[0].sectionable);
     }
 
     #[test]

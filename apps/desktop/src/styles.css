@@ -154,6 +154,17 @@ textarea::placeholder { color: #687063; }
 .platform-card__mark { display: grid; flex: 0 0 auto; width: 38px; height: 38px; place-items: center; border-radius: 10px; color: #ddecff; background: #1268ce; font-size: 11px; font-weight: 900; }
 .platform-card__mark--disabled { color: var(--muted-2); background: var(--surface-3); }
 .platform-card > span:last-child { display: grid; gap: 4px; }.platform-card strong { font-size: 13px; }.platform-card small { color: var(--muted-2); font-size: 10px; }
+.partner-connect { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 16px; border-color: #1f5797; background: linear-gradient(145deg, rgba(37,137,255,.1), var(--surface)); }
+.partner-connect > div:first-child { max-width: 720px; }.partner-connect h2 { margin: 4px 0 8px; font-size: 18px; text-wrap: balance; }.partner-connect p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.partner-connect__actions { display: flex; flex: 0 0 auto; align-items: center; gap: 9px; }
+.store-theme-grid { display: grid; grid-template-columns: minmax(280px, .75fr) minmax(0, 1.25fr); gap: 16px; margin-bottom: 16px; }
+.store-browser { min-width: 0; min-height: 310px; }.inventory-count { display: grid; min-width: 28px; height: 28px; place-items: center; border: 1px solid var(--border); border-radius: 8px; color: #75b7ff; background: rgba(37,137,255,.08); font-size: 10px; font-variant-numeric: tabular-nums; }
+.inventory-state { color: var(--muted); font-size: 11px; }
+.choice-list { display: grid; max-height: 370px; gap: 7px; margin: 0; padding: 0; overflow: auto; list-style: none; overscroll-behavior: contain; }.choice-list--themes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.choice-card { display: grid; width: 100%; min-width: 0; min-height: 76px; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 11px; padding: 11px; border: 1px solid var(--border-soft); border-radius: 9px; color: var(--text); background: #111611; text-align: left; cursor: pointer; touch-action: manipulation; transition: border-color .16s ease, background-color .16s ease; }
+.choice-card:hover { border-color: #375f8d; background: #111a22; }.choice-card--selected { border-color: #2589ff; background: rgba(37,137,255,.09); }.choice-card > span:last-child { display: grid; min-width: 0; gap: 4px; }.choice-card strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }.choice-card small { overflow: hidden; color: var(--muted-2); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.choice-card__mark { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 9px; color: #ddecff; background: #1268ce; font-size: 9px; font-weight: 900; }.choice-card__mark--theme { width: 38px; color: #75b7ff; background: #102d4d; font-size: 8px; }
+.choice-card__tags { display: flex; flex-wrap: wrap; gap: 4px; }.choice-card__tags em { padding: 2px 5px; border: 1px solid #294968; border-radius: 4px; color: #87bdec; font-size: 8px; font-style: normal; }
 .cli-layout { display: grid; grid-template-columns: minmax(390px, .9fr) minmax(0, 1.1fr); gap: 16px; align-items: start; }
 .cli-intro { margin: -4px 0 18px; color: var(--muted); font-size: 11px; line-height: 1.6; }
 .cli-fields { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(130px, .6fr); gap: 10px; margin-bottom: 18px; }
@@ -217,7 +228,8 @@ textarea::placeholder { color: #687063; }
   .dashboard-grid, .work-grid { grid-template-columns: 1fr; }
   .composer { grid-row: auto; }
   .card-grid { grid-template-columns: 1fr 1fr; }
-  .cli-layout { grid-template-columns: 1fr; }
+  .cli-layout, .store-theme-grid { grid-template-columns: 1fr; }
+  .partner-connect { align-items: flex-start; flex-direction: column; }
 }
 
 @media (max-width: 760px) {
@@ -245,6 +257,8 @@ textarea::placeholder { color: #687063; }
   .report-row > div:last-child { justify-items: start; }
   .topbar__actions { gap: 4px; }
   .platform-picker, .cli-fields { grid-template-columns: 1fr; }
+  .partner-connect__actions { width: 100%; align-items: stretch; flex-direction: column; }.partner-connect__actions .button { width: 100%; }
+  .choice-list--themes { grid-template-columns: 1fr; }
   .cli-step { grid-template-columns: 28px minmax(0, 1fr); }.cli-step > .button { grid-column: 1 / -1; width: 100%; }
   .terminal-input > div { grid-template-columns: 1fr; }
 }

@@ -23,6 +23,7 @@ try {
     "REDIS_URL=redis://redis:6379",
     "ARTIFACTS_DIR=/data/artifacts",
     `PROJECTS_ROOT_HOST=${projectsRoot}`,
+    "TIENDANUBE_CLI_BIN=tiendanube",
     "PROJECTS_ROOT=/workspace",
     "WORKSPACES_ROOT=/data/workspaces",
     "TASK_TIMEOUT_MS=600000",

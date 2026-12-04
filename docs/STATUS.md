@@ -1,6 +1,6 @@
 # Estado y continuidad
 
-Actualizado: 2026-12-02
+Actualizado: 2026-12-04
 
 ## Objetivo vigente
 
@@ -10,17 +10,17 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: 013 (workspace Tiendanube CLI).
+- Hito activo: 014 (tiendas Partner y plantillas).
 - Estado: interfaz React y shell Tauri compilados y verificados en Linux.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: `pnpm check`, 80 pruebas backend + 9 desktop + 6
-  Rust, build web y release Tauri, y smoke Docker de 23 grupos. Tiendanube CLI
-  2.5.1 fue detectado; no se conecto una tienda ni se ejecutaron authorize,
-  pull, fork o watch.
-- Tarea activa: cerrar la fase conectada del workspace Tiendanube CLI; Shopify
-  permanece visible y deshabilitado.
-- Siguiente accion exacta: QA manual con una tienda autorizada y luego selector
-  nativo de carpeta/recuperacion de pasos.
+- Ultimo punto verificado: `pnpm check`, 80 pruebas backend + 10 desktop + 10
+  Rust, build web/release Tauri, smoke Docker de 23 grupos, doctor local y
+  arranque grafico controlado. Node 24.22.1 y Tiendanube CLI 3.1.0 quedaron
+  instalados y seleccionados por ruta local privada.
+- Tarea activa: QA conectado del selector Partner; la implementacion local esta
+  lista y no se autorizo ninguna tienda ni se ejecutaron pull, fork o watch.
+- Siguiente accion exacta: el propietario abre Proyectos, entra al Portal
+  Partner, elige una tienda y pulsa Conectar tienda actual.
 - Bloqueos: ninguno.
 - Ultimo commit funcional remoto: `e38fdb0`.
 
@@ -147,6 +147,15 @@ dispositivo debe volver a conectar sus cuentas.
 - [ ] Selector nativo de carpeta y recuperacion de estado al reabrir.
 - [x] Pruebas automatizadas, build release y smoke local.
 - [ ] QA conectado a tienda, selector nativo y recuperacion de pasos.
+
+### 014 — Tiendas Partner y plantillas
+
+- [x] Contrastar Portal Partner, OAuth por tienda y CLI multi-tienda.
+- [x] Listar alias locales sin exponer secretos.
+- [x] Listar todas las plantillas de la tienda elegida.
+- [x] Preparar carpeta separada y descargar la plantilla elegida.
+- [x] Pruebas, build y revision local.
+- [ ] QA con tienda autorizada, commit y push.
 
 ## Decisiones vigentes
 

@@ -16,8 +16,9 @@ API en Internet y no sincroniza credenciales entre dispositivos.
 ## Requisitos
 
 - Docker con Docker Compose.
-- Node.js 24 o posterior.
+- Node.js 24 o posterior; el selector multi-tienda del CLI requiere 24.22.1 o posterior.
 - pnpm 9.
+- Tiendanube CLI 3 o posterior para alias, tiendas y plantillas.
 - Para la ventana nativa: Rust estable y los requisitos de Tauri 2 para el
   sistema operativo. En Linux se necesita WebKitGTK 4.1.
 
@@ -64,6 +65,14 @@ La aplicacion incluye Resumen, Trabajo, Proyectos, Conexiones, Agentes,
 Reportes y Recuperacion. Crear una tarea usa 10 minutos por defecto. Aprobar un
 workspace vuelve a comprobar el hash del diff y no hace commit ni push; esas
 operaciones siguen separadas.
+
+En **Proyectos** puedes abrir el Portal Partner, entrar por SSO a una tienda y
+autorizarla con `tiendanube auth login`. La aplicacion obtiene los alias locales
+con `auth list --json`, carga las plantillas con `theme list --json --alias` y
+crea una carpeta separada por tienda y Theme ID antes de ejecutar `pull`. La
+cuenta Partner no entrega acceso API global: cada tienda se autoriza una vez en
+cada dispositivo. Si Tauri no hereda el mismo `PATH` que tu terminal, configura
+`TIENDANUBE_CLI_BIN` en `.env.local` con la ruta absoluta del CLI 3.
 
 `pnpm desktop:preview` sirve solamente los recursos web. Como el navegador no
 tiene el puente Tauri, mostrara el estado seguro de backend no disponible y no

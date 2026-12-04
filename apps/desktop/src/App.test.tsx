@@ -37,18 +37,26 @@ function mockCli() {
   const start = vi.fn<TiendanubeCliClient["start"]>(async ({ action }) => ({
     sessionId: `session-${action}`,
     action,
-    running: true,
-    exitCode: null,
+    running: action === "watch" || action === "login",
+    exitCode: action === "watch" || action === "login" ? null : 0,
     lines: [`${action} iniciado`]
   }));
+  const prepareWorkspace = vi.fn<TiendanubeCliClient["prepareWorkspace"]>(async ({ alias, themeId }) => ({ path: `/workspace/mi-tienda/${alias}/theme-${themeId}` }));
   const cli: TiendanubeCliClient = {
-    status: vi.fn(async () => ({ installed: true, version: "2.5.1" })),
+    status: vi.fn(async () => ({ installed: true, version: "3.1.0", multiStore: true })),
+    stores: vi.fn(async () => [{ alias: "mi-tienda", storeId: "123", storeUrl: "https://mi-tienda.mitiendanube.com", host: "mi-tienda.mitiendanube.com", hasApi: true, hasFtp: false, isDefault: true, currentFolder: false, lastUsedAt: null }]),
+    themes: vi.fn(async () => [
+      { id: "14828608", title: "Ipanema publicado", baseTheme: "ipanema", variant: "Clothing", version: "3.0.0", themeType: "sections", productive: true, forked: false, archived: false, sectionable: true },
+      { id: "14828609", title: "Tema clasico", baseTheme: null, variant: null, version: null, themeType: "legacy", productive: false, forked: false, archived: false, sectionable: false }
+    ]),
+    openPartnerPortal: vi.fn(async () => undefined),
+    prepareWorkspace,
     start,
     poll: vi.fn<TiendanubeCliClient["poll"]>(async (sessionId) => ({ sessionId, action: "watch", running: true, exitCode: null, lines: [] })),
     input: vi.fn(async () => undefined),
     stop: vi.fn<TiendanubeCliClient["stop"]>(async (sessionId) => ({ sessionId, action: "watch", running: false, exitCode: null, lines: [] }))
   };
-  return { cli, start };
+  return { cli, start, prepareWorkspace };
 }
 
 describe("App", () => {
@@ -61,23 +69,26 @@ describe("App", () => {
     expect(screen.getByText("/workspace/mi-tienda")).toBeInTheDocument();
   });
 
-  it("muestra Tiendanube CLI, mantiene Shopify deshabilitado y prepara pull con Theme ID", async () => {
+  it("muestra tiendas y plantillas, mantiene Shopify deshabilitado y prepara pull aislado", async () => {
     const { api } = mockApi();
-    const { cli, start } = mockCli();
+    const { cli, start, prepareWorkspace } = mockCli();
     render(<App api={api} cli={cli} />);
     await screen.findByRole("heading", { name: "Todo listo para trabajar" });
     await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
 
     expect(screen.getByRole("button", { name: /Shopify/u })).toBeDisabled();
     expect(screen.getByRole("heading", { name: "TIENDANUBE CLI" })).toBeInTheDocument();
-    expect(await screen.findByText("Detectado: 2.5.1")).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText("Theme ID"), "14828608");
-    await userEvent.click(screen.getByRole("button", { name: "Descargar tema" }));
+    expect(await screen.findByText("Detectado: 3.1.0")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /mi-tienda/u })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByRole("button", { name: /Ipanema publicado/u })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Descargar plantilla" }));
 
+    await waitFor(() => expect(prepareWorkspace).toHaveBeenCalledWith({ basePath: "/workspace/mi-tienda", alias: "mi-tienda", themeId: "14828608" }));
     await waitFor(() => expect(start).toHaveBeenCalledWith({
       action: "pull",
-      workspacePath: "/workspace/mi-tienda",
-      themeId: "14828608"
+      workspacePath: "/workspace/mi-tienda/mi-tienda/theme-14828608",
+      themeId: "14828608",
+      alias: "mi-tienda"
     }));
     expect(screen.getByRole("log")).toHaveTextContent("pull iniciado");
   });
@@ -88,17 +99,31 @@ describe("App", () => {
     render(<App api={api} cli={cli} />);
     await screen.findByRole("heading", { name: "Todo listo para trabajar" });
     await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
-    await screen.findByText("Detectado: 2.5.1");
+    await screen.findByText("Detectado: 3.1.0");
+    await screen.findByRole("button", { name: /Ipanema publicado/u });
+    await userEvent.click(screen.getByRole("button", { name: "Descargar plantilla" }));
     await userEvent.click(screen.getByRole("button", { name: "Iniciar watch" }));
 
     expect(screen.getByRole("alertdialog", { name: "¿Iniciar sincronizacion automatica?" })).toBeInTheDocument();
-    expect(start).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalledWith(expect.objectContaining({ action: "watch" }));
     await userEvent.click(screen.getByRole("button", { name: "Confirmar accion" }));
     await waitFor(() => expect(start).toHaveBeenCalledWith({
       action: "watch",
-      workspacePath: "/workspace/mi-tienda",
-      themeId: undefined
+      workspacePath: "/workspace/mi-tienda/mi-tienda/theme-14828608",
+      themeId: undefined,
+      alias: "mi-tienda"
     }));
+  });
+
+  it("explica que el CLI anterior debe actualizarse para varias tiendas", async () => {
+    const { api } = mockApi();
+    const { cli } = mockCli();
+    cli.status = vi.fn(async () => ({ installed: true, version: "2.5.1", multiStore: false }));
+    render(<App api={api} cli={cli} />);
+    await screen.findByRole("heading", { name: "Todo listo para trabajar" });
+    await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
+    expect(await screen.findByText(/necesitas CLI 3 o posterior/u)).toBeInTheDocument();
+    expect(cli.stores).not.toHaveBeenCalled();
   });
 
   it("crea una ejecucion real en /v1/orchestration-runs con limites y perfil activo", async () => {

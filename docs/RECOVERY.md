@@ -9,8 +9,9 @@ dispositivo destino.
 
 ## Instalacion nueva
 
-Requisitos: Node.js 24+, pnpm 9 y Docker Compose v2. Los lanzadores comprueban
-estos programas pero no los descargan ni cambian el sistema.
+Requisitos: Node.js 24+, pnpm 9 y Docker Compose v2. El selector multi-tienda
+requiere Node.js 24.22.1+ y Tiendanube CLI 3+. Los lanzadores comprueban los
+programas base pero no los descargan ni cambian el sistema.
 
 Linux o macOS:
 
@@ -36,6 +37,10 @@ pnpm dev:up
 
 `local:init` no sobrescribe un `.env.local` existente. En Unix el archivo se
 crea con permisos `0600`.
+
+En otro equipo instala el CLI oficial, ejecuta `tiendanube auth login` una vez
+por tienda y, si el binario no esta en el `PATH` de Tauri, asigna su ruta local
+a `TIENDANUBE_CLI_BIN`. Esta ruta y las credenciales nunca se exportan.
 
 ## Exportacion portable
 
