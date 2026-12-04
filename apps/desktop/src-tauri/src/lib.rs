@@ -432,6 +432,23 @@ fn login_arguments(multi_store: bool) -> Vec<String> {
     }
 }
 
+fn theme_arguments(
+    action: TiendanubeCliAction,
+    theme_id: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let command = match action {
+        TiendanubeCliAction::Pull => "pull",
+        TiendanubeCliAction::Fork => "fork",
+        TiendanubeCliAction::Watch => "watch",
+        TiendanubeCliAction::Login => return Err("theme_action_required".into()),
+    };
+    Ok(vec![
+        command.into(),
+        "--theme-id".into(),
+        validate_theme_id(theme_id)?.into(),
+    ])
+}
+
 fn run_cli_json(binary: &Path, arguments: &[String], error_code: &str) -> Result<Value, String> {
     let output = cli_command(binary)
         .args(arguments)
@@ -705,21 +722,16 @@ fn tiendanube_cli_start(
     let config = load_local_config()?;
     let workspace = validate_workspace(&config.projects_host_root, &request.workspace_path)?;
     let alias = validate_alias(request.alias.as_deref())?;
-    let mut arguments = vec!["theme".to_owned()];
-    match request.action {
-        TiendanubeCliAction::Login => {
-            arguments = login_arguments(tiendanube_cli_status_blocking().multi_store);
-        }
-        TiendanubeCliAction::Pull => {
-            arguments.extend([
-                "pull".into(),
-                "--theme-id".into(),
-                validate_theme_id(request.theme_id.as_deref())?.into(),
-            ]);
-        }
-        TiendanubeCliAction::Fork => arguments.push("fork".into()),
-        TiendanubeCliAction::Watch => arguments.push("watch".into()),
-    }
+    let mut arguments = if request.action == TiendanubeCliAction::Login {
+        login_arguments(tiendanube_cli_status_blocking().multi_store)
+    } else {
+        let mut theme = vec!["theme".to_owned()];
+        theme.extend(theme_arguments(
+            request.action,
+            request.theme_id.as_deref(),
+        )?);
+        theme
+    };
     if let Some(alias) = alias {
         if !tiendanube_cli_status_blocking().multi_store {
             return Err("cli_multi_store_upgrade_required".into());
@@ -955,6 +967,21 @@ mod tests {
             .iter()
             .any(|argument| argument == "--default-browser"));
         assert_eq!(login_arguments(false), vec!["theme", "authorize"]);
+    }
+
+    #[test]
+    fn pins_every_theme_action_to_the_selected_theme() {
+        for (action, command) in [
+            (TiendanubeCliAction::Pull, "pull"),
+            (TiendanubeCliAction::Fork, "fork"),
+            (TiendanubeCliAction::Watch, "watch"),
+        ] {
+            assert_eq!(
+                theme_arguments(action, Some("14828608")),
+                Ok(vec![command.into(), "--theme-id".into(), "14828608".into()])
+            );
+            assert!(theme_arguments(action, None).is_err());
+        }
     }
 
     #[test]

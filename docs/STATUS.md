@@ -176,6 +176,7 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Comprobacion inicial de CLI y actualizacion de tiendas.
 - [x] Salida CLI acotada sin ruido repetitivo del token.
 - [x] Entrada compatible con el prompt interactivo de `@clack/prompts`.
+- [x] `pull`, `fork` y `watch` reciben siempre el Theme ID seleccionado.
 - [x] Pruebas React y compilacion TypeScript/Rust.
 - [ ] QA conectado con una tienda real autorizada.
 

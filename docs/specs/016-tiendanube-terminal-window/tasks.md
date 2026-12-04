@@ -7,6 +7,7 @@
 - [x] Mostrar comprobacion inicial del CLI y tiendas.
 - [x] Filtrar ruido repetitivo del token enmascarado.
 - [x] Enviar Enter como retorno de terminal al prompt interactivo del token.
+- [x] Fijar pull, fork y watch al Theme ID seleccionado.
 - [x] Mantener responsive, foco visible y controles semanticos.
 - [x] Actualizar pruebas React y permisos de ventana.
 - [ ] Ejecutar QA conectado con una tienda real autorizada.

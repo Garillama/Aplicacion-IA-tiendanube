@@ -110,7 +110,7 @@ describe("App", () => {
     await waitFor(() => expect(start).toHaveBeenCalledWith({
       action: "watch",
       workspacePath: "/workspace/mi-tienda/mi-tienda/theme-14828608",
-      themeId: undefined,
+      themeId: "14828608",
       alias: "mi-tienda"
     }));
   });

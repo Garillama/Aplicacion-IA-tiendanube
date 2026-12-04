@@ -423,7 +423,7 @@ function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { 
       const next = await cli.start({
         action,
         workspacePath: commandPath,
-        themeId: action === "pull" ? selectedThemeId : undefined,
+        themeId: action === "login" ? undefined : selectedThemeId,
         alias: action === "login" ? undefined : selectedAlias || undefined
       });
       setSession(next);
