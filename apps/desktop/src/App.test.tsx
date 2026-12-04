@@ -81,6 +81,7 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { name: "Todo listo para trabajar" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Proyectos" }));
     expect(screen.getByRole("heading", { name: "Elige una plataforma" })).toBeInTheDocument();
+    expect(document.querySelector(".platform-launcher__item--tiendanube .tiendanube-mark")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Tiendanube/u }));
     expect(cli.openWorkspace).toHaveBeenCalledOnce();
   });
@@ -176,6 +177,7 @@ describe("App", () => {
     render(<App api={api} cli={cli} standalone />);
 
     expect(screen.getByRole("navigation", { name: "Modo de trabajo" })).toBeInTheDocument();
+    expect(document.querySelector(".tn-studio__brand .tiendanube-mark")).toBeInTheDocument();
     expect(await screen.findByText("templates/home.tpl")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Instruccion para Orquestador"), "Revisa el buscador movil");
     await userEvent.click(screen.getByRole("button", { name: "Enviar" }));
