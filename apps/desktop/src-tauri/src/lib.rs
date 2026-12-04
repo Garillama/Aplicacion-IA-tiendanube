@@ -459,6 +459,10 @@ fn validate_cli_input(value: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn cli_input_bytes(value: &str) -> Vec<u8> {
+    format!("{value}\r").into_bytes()
+}
+
 fn strip_ansi(input: &str) -> String {
     let mut result = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
@@ -785,7 +789,7 @@ fn tiendanube_cli_input(
         .ok_or("cli_session_not_found")?;
     let stdin = entry.stdin.as_mut().ok_or("cli_input_unavailable")?;
     stdin
-        .write_all(format!("{value}\n").as_bytes())
+        .write_all(&cli_input_bytes(&value))
         .and_then(|_| stdin.flush())
         .map_err(|_| "cli_input_failed".into())
 }
@@ -1026,5 +1030,11 @@ mod tests {
             assert!(validate_cli_input(value).is_err());
         }
         assert!(validate_cli_input(&"x".repeat(8_193)).is_err());
+    }
+
+    #[test]
+    fn submits_cli_input_with_terminal_return() {
+        assert_eq!(cli_input_bytes("token"), b"token\r");
+        assert!(!cli_input_bytes("token").ends_with(b"\n"));
     }
 }
