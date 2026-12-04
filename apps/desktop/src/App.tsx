@@ -8,7 +8,8 @@ import {
   type TiendanubeCliSession,
   type TiendanubeCliStatus,
   type TiendanubeStore,
-  type TiendanubeTheme
+  type TiendanubeTheme,
+  type WorkspaceFileEntry
 } from "./lib/tiendanube-cli";
 
 type ViewId = "overview" | "work" | "projects" | "connections" | "agents" | "reports" | "recovery";
@@ -118,7 +119,7 @@ export function App({ api, cli = nativeTiendanubeCli, standalone }: { api: ApiCl
 
   if (standaloneView) return <div className="terminal-window-shell">
     <main id="main" ref={mainRef} tabIndex={-1}>
-      {loadState === "offline" ? <Offline onRetry={() => void refresh()} /> : <ProjectsView data={data} projectId={projectId} onSelect={setProjectId} cli={cli} standalone />}
+      {loadState === "offline" ? <Offline onRetry={() => void refresh()} /> : <ProjectsView api={api} data={data} projectId={projectId} onSelect={setProjectId} cli={cli} standalone />}
     </main>
   </div>;
 
@@ -164,7 +165,7 @@ export function App({ api, cli = nativeTiendanubeCli, standalone }: { api: ApiCl
               {errors.length > 0 && <div className="notice notice--warning" role="status">Algunos modulos no respondieron. Los datos disponibles siguen visibles.</div>}
               {view === "overview" && <Overview data={data} activeRuns={activeRuns.length} pendingApprovals={pendingApprovals} selectedProject={selectedProject?.name} onNavigate={navigate} />}
               {view === "work" && <WorkView api={api} data={data} projectId={projectId} onCreated={(message) => { setNotice(message); void refresh(); }} />}
-              {view === "projects" && <ProjectsView data={data} projectId={projectId} onSelect={setProjectId} cli={cli} />}
+              {view === "projects" && <ProjectsView api={api} data={data} projectId={projectId} onSelect={setProjectId} cli={cli} />}
               {view === "connections" && <ConnectionsView data={data} />}
               {view === "agents" && <AgentsView data={data} />}
               {view === "reports" && <ReportsView data={data} />}
@@ -325,9 +326,10 @@ function WorkView({ api, data, projectId, onCreated }: { api: ApiClient; data: D
   </>;
 }
 
-function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { data: DashboardData; projectId: string; onSelect: (id: string) => void; cli: TiendanubeCliClient; standalone?: boolean }) {
+function ProjectsView({ api, data, projectId, onSelect, cli, standalone = false }: { api: ApiClient; data: DashboardData; projectId: string; onSelect: (id: string) => void; cli: TiendanubeCliClient; standalone?: boolean }) {
   const selectedProject = data.projects.find((project) => project.id === projectId);
   const [platform] = useState<"tiendanube" | null>(standalone ? "tiendanube" : null);
+  const [workspaceMode, setWorkspaceMode] = useState<"agents" | "cli">("agents");
   const [basePath, setBasePath] = useState(selectedProject?.localPath ?? "");
   const [workspaceEditing, setWorkspaceEditing] = useState(false);
   const [workspacePath, setWorkspacePath] = useState("");
@@ -426,6 +428,17 @@ function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { 
     });
     return () => { active = false; };
   }, [cli, cliStatus?.multiStore, selectedAlias]);
+
+  useEffect(() => {
+    if (!basePath.trim() || !selectedAlias || !selectedThemeId) return;
+    let active = true;
+    void cli.prepareWorkspace({ basePath: basePath.trim(), alias: selectedAlias, themeId: selectedThemeId }).then((prepared) => {
+      if (active) setWorkspacePath(prepared.path);
+    }).catch((error) => {
+      if (active) setCliError(readableCliError(error, "No se pudo preparar el workspace de la plantilla"));
+    });
+    return () => { active = false; };
+  }, [basePath, cli, selectedAlias, selectedThemeId]);
 
   useEffect(() => {
     if (!session?.running) return;
@@ -552,6 +565,25 @@ function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { 
     {cliError && <p className="form-error" role="alert">{cliError}</p>}
   </>;
 
+  if (standalone && workspaceMode === "agents") return <TiendanubeAgentStudio
+    api={api}
+    data={data}
+    cli={cli}
+    stores={stores}
+    themes={themes}
+    selectedAlias={selectedAlias}
+    selectedThemeId={selectedThemeId}
+    workspacePath={workspacePath}
+    basePath={basePath}
+    cliVersion={cliStatus?.version}
+    storesLoading={storesLoading}
+    themesLoading={themesLoading}
+    onSelectStore={(alias) => { setSelectedAlias(alias); setSelectedThemeId(""); setWorkspacePath(""); }}
+    onSelectTheme={(themeId) => { setSelectedThemeId(themeId); setWorkspacePath(""); }}
+    onOpenCli={() => setWorkspaceMode("cli")}
+    onClose={() => void cli.closeWorkspace().catch((error) => setCliError(readableCliError(error, "No se pudo cerrar la ventana de Tiendanube CLI")))}
+  />;
+
   return <>
     {!standalone && <PageHeading eyebrow="Workspace CLI" title="Tiendas y plantillas" description="Explora tus tiendas autorizadas, abre una plantilla y trabaja con el CLI oficial desde una sola terminal." />}
 
@@ -564,8 +596,9 @@ function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { 
         <div className="terminal-lights" aria-hidden="true"><span /><span /><span /></div>
         <div><h2 id="terminal-title">TIENDANUBE CLI</h2><span>{sessionBusy ? `${session?.action} en ejecucion` : cliStatus?.multiStore ? `Detectado: ${cliStatus.version}` : "verificando CLI"}</span></div>
         <div className="cli-workbench__platforms" aria-label="Plataforma del proyecto">
-          <button className="terminal-platform terminal-platform--active" aria-pressed="true" onClick={() => void cli.closeWorkspace().catch((error) => setCliError(readableCliError(error, "No se pudo cerrar la ventana de Tiendanube CLI")))}>Tiendanube · volver</button>
-          <button className="terminal-platform" disabled aria-disabled="true">Shopify · proximamente</button>
+          <button className="terminal-platform" onClick={() => setWorkspaceMode("agents")}>Agentes</button>
+          <button className="terminal-platform terminal-platform--active" aria-pressed="true">CLI clasica</button>
+          <button className="terminal-platform" onClick={() => void cli.closeWorkspace().catch((error) => setCliError(readableCliError(error, "No se pudo cerrar la ventana de Tiendanube CLI")))}>Volver</button>
         </div>
       </header>
 
@@ -639,6 +672,140 @@ function ProjectsView({ data, projectId, onSelect, cli, standalone = false }: { 
       <div className="project-context-list">{data.projects.map((project) => <button className={project.id === projectId ? "project-context-row project-context-row--selected" : "project-context-row"} key={project.id} onClick={() => onSelect(project.id)}><span><strong>{project.name}</strong><small>{project.localPath}</small></span><StatusPill status={project.id === projectId ? "contexto activo" : project.pushPolicy === "always" ? "push automatico" : "push manual"} /></button>)}{!data.projects.length && <p className="terminal-state">No hay repositorios registrados; puedes autorizar y descargar plantillas en la carpeta base indicada arriba.</p>}</div>
     </section>}
   </>;
+}
+
+function TiendanubeAgentStudio({ api, data, cli, stores, themes, selectedAlias, selectedThemeId, workspacePath, basePath, cliVersion, storesLoading, themesLoading, onSelectStore, onSelectTheme, onOpenCli, onClose }: {
+  api: ApiClient;
+  data: DashboardData;
+  cli: TiendanubeCliClient;
+  stores: TiendanubeStore[];
+  themes: TiendanubeTheme[];
+  selectedAlias: string;
+  selectedThemeId: string;
+  workspacePath: string;
+  basePath: string;
+  cliVersion: string | null | undefined;
+  storesLoading: boolean;
+  themesLoading: boolean;
+  onSelectStore: (alias: string) => void;
+  onSelectTheme: (themeId: string) => void;
+  onOpenCli: () => void;
+  onClose: () => void;
+}) {
+  const selectedTheme = themes.find((theme) => theme.id === selectedThemeId);
+  const availableAgents = data.catalog.agents.length ? data.catalog.agents : [{ id: "orchestrator", name: "Orquestador", capabilities: [], tools: [] }];
+  const [agentId, setAgentId] = useState(availableAgents[0]?.id ?? "orchestrator");
+  const [objective, setObjective] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [lastInstruction, setLastInstruction] = useState("");
+  const [files, setFiles] = useState<WorkspaceFileEntry[]>([]);
+  const [filesLoading, setFilesLoading] = useState(false);
+  const [fileFilter, setFileFilter] = useState("");
+  const agent = availableAgents.find((item) => item.id === agentId) ?? availableAgents[0];
+  const profile = data.profiles.find((item) => item.enabled);
+
+  useEffect(() => {
+    if (!workspacePath) {
+      setFiles([]);
+      return;
+    }
+    let active = true;
+    setFilesLoading(true);
+    void cli.files(workspacePath).then((entries) => {
+      if (active) setFiles(entries);
+    }).catch(() => {
+      if (active) setFiles([]);
+    }).finally(() => {
+      if (active) setFilesLoading(false);
+    });
+    return () => { active = false; };
+  }, [cli, workspacePath]);
+
+  const submitAgentTask = async (event: FormEvent) => {
+    event.preventDefault();
+    const instruction = objective.trim();
+    if (!instruction || !selectedAlias || !selectedTheme || !profile || !agent) return;
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const context = [
+        "Plataforma: Tiendanube",
+        `Tienda: ${selectedAlias}`,
+        `Plantilla: ${selectedTheme.title} (#${selectedTheme.id})`,
+        `Workspace local: ${workspacePath || basePath}`,
+        "No publicar ni iniciar watch sin una aprobacion independiente del usuario."
+      ].join("\n");
+      await api.request("POST", "/v1/orchestration-runs", {
+        idempotencyKey: crypto.randomUUID(),
+        objective: instruction,
+        requireIndependentReview: true,
+        maxInputTokens: 200_000,
+        maxOutputTokens: 50_000,
+        steps: [{
+          key: "theme-agent",
+          agentId: agent.id,
+          providerProfileId: profile.id,
+          dependsOn: [],
+          prompt: `${context}\n\nInstruccion:\n${instruction}`,
+          tools: agent.tools,
+          requiresApproval: false,
+          maxAttempts: 2,
+          timeoutMs: 600_000
+        }]
+      });
+      setLastInstruction(instruction);
+      setObjective("");
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "No se pudo iniciar la sesion del agente");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const visibleFiles = files.filter((entry) => entry.path.toLowerCase().includes(fileFilter.trim().toLowerCase()));
+  const recentRuns = data.runs.slice(0, 5);
+
+  return <div className="tn-studio">
+    <header className="tn-studio__topbar">
+      <div className="tn-studio__brand"><span aria-hidden="true">TN</span><strong>Tiendanube</strong><em>CLI</em></div>
+      <nav aria-label="Modo de trabajo"><button className="is-active" aria-current="page">Agentes</button><button onClick={onOpenCli}>CLI clasica</button></nav>
+      <div className="tn-studio__top-actions"><button onClick={onClose}>Volver a la aplicacion</button></div>
+    </header>
+
+    <aside className="tn-studio__explorer" aria-label="Explorador Tiendanube">
+      <header><span>Explorador</span><small>{stores.length.toString().padStart(2, "0")}</small></header>
+      <section><h2>Tiendas</h2>{storesLoading ? <p>Cargando tiendas…</p> : <ul>{stores.map((store) => <li key={store.alias}><button className={selectedAlias === store.alias ? "is-selected" : ""} onClick={() => onSelectStore(store.alias)}><span className="studio-store-mark">{store.alias.slice(0, 1).toUpperCase()}</span><span><strong>{store.alias}</strong><small>{store.host || store.storeUrl || `#${store.storeId}`}</small></span></button></li>)}</ul>}</section>
+      <section><h2>Plantillas</h2>{themesLoading ? <p>Cargando plantillas…</p> : <ul>{themes.map((theme) => <li key={theme.id}><button className={selectedThemeId === theme.id ? "is-selected" : ""} onClick={() => onSelectTheme(theme.id)}><span aria-hidden="true">⌁</span><strong>{theme.title}</strong>{theme.productive && <em>LIVE</em>}</button></li>)}</ul>}</section>
+      <section className="tn-studio__sessions"><h2>Sesiones del tema</h2>{recentRuns.length ? <ul>{recentRuns.map((run) => <li key={run.id}><span>▢</span><span><strong>{run.objective}</strong><small>{run.status}</small></span></li>)}</ul> : <p>Aun no hay sesiones.</p>}</section>
+      <footer><span>▣</span><div><small>Workspace</small><strong>{basePath || "Preparando…"}</strong></div></footer>
+    </aside>
+
+    <section className="tn-studio__main" aria-label="Sesion del agente">
+      <div className="tn-studio__agent-tabs" role="tablist" aria-label="Agente activo">{availableAgents.slice(0, 4).map((item) => <button role="tab" aria-selected={agent?.id === item.id} className={agent?.id === item.id ? "is-active" : ""} onClick={() => setAgentId(item.id)} key={item.id}><span aria-hidden="true">◇</span>{item.name}</button>)}</div>
+      <div className="tn-studio__context"><span>{selectedAlias || "sin tienda"}</span><b>/</b><span>{selectedTheme?.title || "sin plantilla"}</span>{selectedTheme?.productive && <em>LIVE</em>}</div>
+      <section className="tn-studio__conversation" aria-labelledby="agent-session-title">
+        <header><span>Sesion de {agent?.name || "agente"}</span><h1 id="agent-session-title">{lastInstruction || "¿Que quieres mejorar en esta plantilla?"}</h1><p>{selectedTheme ? `${selectedTheme.title} · #${selectedTheme.id}` : "Selecciona una tienda y una plantilla para comenzar."}</p></header>
+        {lastInstruction ? <div className="studio-thread"><article className="studio-message studio-message--user"><strong>Tu</strong><p>{lastInstruction}</p></article><article className="studio-message studio-message--agent"><strong>{agent?.name}</strong><p>La tarea fue enviada al orquestador con el contexto de esta tienda y plantilla. Los cambios quedaran sujetos a revision.</p></article></div> : <div className="studio-welcome"><span aria-hidden="true">◇</span><h2>Contexto listo para el agente</h2><p>La instruccion incluira tienda, Theme ID y workspace. Ningun cambio se publica automaticamente.</p></div>}
+        <form className="studio-composer" onSubmit={(event) => void submitAgentTask(event)}>
+          <label htmlFor="theme-agent-objective">Instruccion para {agent?.name || "el agente"}</label>
+          <textarea id="theme-agent-objective" value={objective} onChange={(event) => setObjective(event.target.value)} rows={4} maxLength={10_000} placeholder="Ej. revisa el buscador del header en movil y prepara un cambio accesible…" />
+          <footer><span>◇ {agent?.name || "Agente"} · sesion local · 10 min</span><button disabled={submitting || !objective.trim() || !selectedAlias || !selectedTheme || !profile}>{submitting ? "Enviando…" : "Enviar"}</button></footer>
+          {!profile && <p className="studio-inline-error">Activa un perfil de proveedor de IA para enviar tareas.</p>}
+          {submitError && <p className="studio-inline-error" role="alert">{submitError}</p>}
+        </form>
+      </section>
+    </section>
+
+    <aside className="tn-studio__inspector" aria-label="Inspector de archivos">
+      <header><strong>Archivos</strong><span>{files.length}</span></header>
+      <label><span className="live-region">Buscar archivos</span><input value={fileFilter} onChange={(event) => setFileFilter(event.target.value)} placeholder="Buscar archivos…" /></label>
+      <div className="studio-files">{filesLoading ? <p>Cargando archivos…</p> : visibleFiles.length ? <ul>{visibleFiles.map((entry) => <li key={entry.path} className={entry.isDirectory ? "is-directory" : ""}><span aria-hidden="true">{entry.isDirectory ? "▹" : "⌘"}</span><span>{entry.path}</span></li>)}</ul> : <p>{workspacePath ? "La plantilla aun no tiene archivos descargados." : "Descarga una plantilla desde CLI clasica para inspeccionarla."}</p>}</div>
+      <footer><small>Raiz del workspace</small><strong>{workspacePath || basePath || "Preparando…"}</strong></footer>
+    </aside>
+
+    <footer className="tn-studio__status"><span>● Listo</span><span>⌁ {selectedTheme?.title || "sin plantilla"}</span><span>#{selectedTheme?.id || "—"}</span><span>CLI {cliVersion || "—"}</span><span>Demo local · sin publicacion automatica</span></footer>
+  </div>;
 }
 
 function ConnectionsView({ data }: { data: DashboardData }) {

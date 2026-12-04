@@ -10,18 +10,18 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: 016 (ventana TIENDANUBE CLI).
+- Hito activo: 017 (estudio de agentes Tiendanube).
 - Estado: interfaz React y shell Tauri compilados y verificados en Linux.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: `pnpm check`, 13 pruebas desktop + 11 Rust, build
-  web/release Tauri y arranque grafico controlado. Tiendanube abre en una ventana
-  dedicada, consulta CLI/tiendas al iniciar y restaura la principal al cerrarse.
-- Tarea activa: verificar la ventana dedicada y continuar el QA conectado del
-  selector Partner del hito 014.
-- Siguiente accion exacta: abrir Tiendanube desde Proyectos, autorizar una tienda
-  y comprobar la carga real de sus plantillas en la terminal independiente.
+- Ultimo punto verificado: `pnpm check`, 15 pruebas React, 14 pruebas Rust, build
+  web/release Tauri y arranque grafico controlado. La ventana dedicada abre un
+  estudio tipo IDE con tiendas, plantillas, contexto del agente, compositor real
+  e inspector local de archivos; la CLI clasica permanece disponible.
+- Tarea activa: validar visualmente el hito 017 con una tienda real autorizada.
+- Siguiente accion exacta: abrir Tiendanube desde Proyectos y comprobar el estudio
+  con las tiendas y plantillas autorizadas del propietario.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: `37f8ce3`.
+- Ultimo commit funcional remoto: commit de cierre del hito 017 (consultar `git log`).
 
 ## Hoja de ruta
 
@@ -182,6 +182,17 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Workspace base automatico, bloqueado y persistente por dispositivo.
 - [x] Pruebas React y compilacion TypeScript/Rust.
 - [ ] QA conectado con una tienda real autorizada.
+
+### 017 — Estudio de agentes Tiendanube
+
+- [x] Vista tipo IDE con explorador, sesion, inspector y barra de estado.
+- [x] Seleccion de tienda y plantilla como contexto persistente de la sesion.
+- [x] Compositor conectado a ejecuciones reales del orquestador.
+- [x] Timeout de 10 minutos y revision independiente por tarea.
+- [x] Inspector local acotado que excluye archivos privados y enlaces simbolicos.
+- [x] Alternancia con la CLI clasica sin perder el contexto elegido.
+- [x] Pruebas React y Rust del flujo nuevo.
+- [ ] QA visual y conectado con una tienda real autorizada.
 
 ## Decisiones vigentes
 

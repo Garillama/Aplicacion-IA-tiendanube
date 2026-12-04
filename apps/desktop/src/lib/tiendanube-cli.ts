@@ -41,6 +41,8 @@ export type TiendanubeCliSession = {
   lines: string[];
 };
 
+export type WorkspaceFileEntry = { path: string; isDirectory: boolean };
+
 export type TiendanubeCliClient = {
   status(refresh?: boolean): Promise<TiendanubeCliStatus>;
   stores(refresh?: boolean): Promise<TiendanubeStore[]>;
@@ -50,6 +52,7 @@ export type TiendanubeCliClient = {
   openWorkspace(): Promise<void>;
   closeWorkspace(): Promise<void>;
   prepareWorkspace(input: { basePath: string; alias: string; themeId: string }): Promise<{ path: string }>;
+  files(workspacePath: string): Promise<WorkspaceFileEntry[]>;
   start(input: { action: TiendanubeCliAction; workspacePath: string; themeId?: string; alias?: string }): Promise<TiendanubeCliSession>;
   poll(sessionId: string): Promise<TiendanubeCliSession>;
   input(sessionId: string, value: string): Promise<void>;
@@ -94,6 +97,7 @@ export const nativeTiendanubeCli: TiendanubeCliClient = {
   openWorkspace: () => invoke("tiendanube_open_workspace"),
   closeWorkspace: () => invoke("tiendanube_close_workspace"),
   prepareWorkspace: (request) => invoke("tiendanube_prepare_theme_workspace", { request }),
+  files: (workspacePath) => invoke<WorkspaceFileEntry[]>("tiendanube_workspace_files", { workspacePath }),
   start: (request) => invoke("tiendanube_cli_start", { request }),
   poll: (sessionId) => invoke("tiendanube_cli_poll", { sessionId }),
   input: (sessionId, value) => invoke("tiendanube_cli_input", { sessionId, value }),

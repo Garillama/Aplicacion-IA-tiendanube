@@ -114,6 +114,13 @@ struct PreparedThemeWorkspace {
     path: String,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceFileEntry {
+    path: String,
+    is_directory: bool,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TiendanubeCliSession {
@@ -733,6 +740,70 @@ fn tiendanube_prepare_theme_workspace(
     })
 }
 
+fn collect_workspace_files(
+    root: &Path,
+    directory: &Path,
+    depth: usize,
+    entries: &mut Vec<WorkspaceFileEntry>,
+) -> Result<(), String> {
+    if depth > 8 || entries.len() >= 600 {
+        return Ok(());
+    }
+    let mut children = fs::read_dir(directory)
+        .map_err(|_| "workspace_files_unavailable")?
+        .filter_map(Result::ok)
+        .collect::<Vec<_>>();
+    children.sort_by_key(|entry| entry.file_name());
+    for child in children {
+        if entries.len() >= 600 {
+            break;
+        }
+        let name = child.file_name();
+        let name = name.to_string_lossy();
+        if is_private_workspace_entry(&name) {
+            continue;
+        }
+        let path = child.path();
+        let metadata = fs::symlink_metadata(&path).map_err(|_| "workspace_files_unavailable")?;
+        if metadata.file_type().is_symlink() {
+            continue;
+        }
+        let relative = path
+            .strip_prefix(root)
+            .map_err(|_| "workspace_outside_projects_root")?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let is_directory = metadata.is_dir();
+        entries.push(WorkspaceFileEntry {
+            path: relative,
+            is_directory,
+        });
+        if is_directory {
+            collect_workspace_files(root, &path, depth + 1, entries)?;
+        }
+    }
+    Ok(())
+}
+
+fn is_private_workspace_entry(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    name.starts_with('.')
+        || lower == "node_modules"
+        || lower.contains("credential")
+        || lower.contains("secret")
+        || lower.ends_with(".pem")
+        || lower.ends_with(".key")
+}
+
+#[tauri::command]
+fn tiendanube_workspace_files(workspace_path: String) -> Result<Vec<WorkspaceFileEntry>, String> {
+    let config = load_local_config()?;
+    let workspace = validate_workspace(&config.projects_host_root, &workspace_path)?;
+    let mut entries = Vec::new();
+    collect_workspace_files(&workspace, &workspace, 0, &mut entries)?;
+    Ok(entries)
+}
+
 #[tauri::command]
 fn tiendanube_cli_start(
     request: TiendanubeCliStartRequest,
@@ -913,6 +984,7 @@ pub fn run() {
             tiendanube_open_workspace,
             tiendanube_close_workspace,
             tiendanube_prepare_theme_workspace,
+            tiendanube_workspace_files,
             tiendanube_cli_start,
             tiendanube_cli_poll,
             tiendanube_cli_input,
@@ -1085,5 +1157,24 @@ mod tests {
     fn submits_cli_input_with_terminal_return() {
         assert_eq!(cli_input_bytes("token"), b"token\r");
         assert!(!cli_input_bytes("token").ends_with(b"\n"));
+    }
+
+    #[test]
+    fn hides_private_workspace_entries_from_the_inspector() {
+        for name in [
+            ".git",
+            ".nuvem",
+            ".env.local",
+            "node_modules",
+            "credentials.json",
+            "client-secret.json",
+            "private.pem",
+            "deploy.key",
+        ] {
+            assert!(is_private_workspace_entry(name), "{name} debe ocultarse");
+        }
+        for name in ["templates", "header.tpl", "config", "theme.json"] {
+            assert!(!is_private_workspace_entry(name), "{name} debe mostrarse");
+        }
     }
 }

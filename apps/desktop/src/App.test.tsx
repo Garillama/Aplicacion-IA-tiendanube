@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -57,12 +57,20 @@ function mockCli() {
     openWorkspace: vi.fn(async () => undefined),
     closeWorkspace: vi.fn(async () => undefined),
     prepareWorkspace,
+    files: vi.fn(async () => [
+      { path: "templates", isDirectory: true },
+      { path: "templates/home.tpl", isDirectory: false }
+    ]),
     start,
     poll: vi.fn<TiendanubeCliClient["poll"]>(async (sessionId) => ({ sessionId, action: "watch", running: true, exitCode: null, lines: [] })),
     input: vi.fn(async () => undefined),
     stop: vi.fn<TiendanubeCliClient["stop"]>(async (sessionId) => ({ sessionId, action: "watch", running: false, exitCode: null, lines: [] }))
   };
   return { cli, start, prepareWorkspace };
+}
+
+async function openClassicCli() {
+  await userEvent.click(await screen.findByRole("button", { name: "CLI clasica" }));
 }
 
 describe("App", () => {
@@ -82,7 +90,7 @@ describe("App", () => {
     const { cli, start, prepareWorkspace } = mockCli();
     render(<App api={api} cli={cli} standalone />);
 
-    expect(screen.getByRole("button", { name: /Shopify/u })).toBeDisabled();
+    await openClassicCli();
     expect(screen.getByRole("heading", { name: "TIENDANUBE CLI" })).toBeInTheDocument();
     expect(await screen.findByText("Detectado: 3.1.0")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /mi-tienda/u })).toHaveAttribute("aria-pressed", "true");
@@ -105,6 +113,7 @@ describe("App", () => {
     const { api } = mockApi();
     const { cli, start } = mockCli();
     render(<App api={api} cli={cli} standalone />);
+    await openClassicCli();
     await screen.findByText("Detectado: 3.1.0");
     await screen.findByRole("button", { name: /Ipanema publicado/u });
     await userEvent.click(screen.getByRole("button", { name: /^Descargar plantilla/u }));
@@ -127,6 +136,7 @@ describe("App", () => {
     const { cli } = mockCli();
     cli.status = vi.fn(async () => ({ installed: true, version: "2.5.1", multiStore: false }));
     render(<App api={api} cli={cli} standalone />);
+    await openClassicCli();
     expect(await screen.findByText(/necesitas CLI 3 o posterior/u)).toBeInTheDocument();
     expect(cli.stores).not.toHaveBeenCalled();
   });
@@ -135,6 +145,7 @@ describe("App", () => {
     const { api } = mockApi();
     const { cli } = mockCli();
     render(<App api={api} cli={cli} standalone />);
+    await openClassicCli();
     const input = await screen.findByRole("textbox", { name: "workspace" });
     expect(input).toHaveValue("/workspace/mi-tienda");
     expect(input).toHaveAttribute("readonly");
@@ -153,9 +164,31 @@ describe("App", () => {
     const { cli } = mockCli();
     cli.start = vi.fn(async () => { throw "workspace_unavailable"; });
     render(<App api={api} cli={cli} standalone />);
+    await openClassicCli();
     await screen.findByText("Detectado: 3.1.0");
     await userEvent.click(screen.getByRole("button", { name: /conectar tienda actual/u }));
     expect(await screen.findByRole("alert")).toHaveTextContent("La carpeta base no existe");
+  });
+
+  it("abre el estudio de agentes con contexto de tienda, plantilla y archivos reales", async () => {
+    const { api, request } = mockApi();
+    const { cli } = mockCli();
+    render(<App api={api} cli={cli} standalone />);
+
+    expect(screen.getByRole("navigation", { name: "Modo de trabajo" })).toBeInTheDocument();
+    expect(await screen.findByText("templates/home.tpl")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Instruccion para Orquestador"), "Revisa el buscador movil");
+    await userEvent.click(screen.getByRole("button", { name: "Enviar" }));
+
+    await waitFor(() => expect(request).toHaveBeenCalledWith("POST", "/v1/orchestration-runs", expect.objectContaining({
+      objective: "Revisa el buscador movil",
+      requireIndependentReview: true,
+      steps: [expect.objectContaining({
+        agentId: "orchestrator",
+        timeoutMs: 600_000,
+        prompt: expect.stringMatching(/Tienda: mi-tienda[\s\S]*Plantilla: Ipanema publicado \(#14828608\)[\s\S]*Workspace local: \/workspace\/mi-tienda\/mi-tienda\/theme-14828608/u)
+      })]
+    })));
   });
 
   it("crea una ejecucion real en /v1/orchestration-runs con limites y perfil activo", async () => {
@@ -163,7 +196,7 @@ describe("App", () => {
     render(<App api={api} />);
     await screen.findByRole("heading", { name: "Todo listo para trabajar" });
     await userEvent.click(screen.getByRole("button", { name: "Trabajo" }));
-    await userEvent.type(screen.getByLabelText("Objetivo"), "Audita el SEO de la tienda");
+    fireEvent.change(screen.getByLabelText("Objetivo"), { target: { value: "Audita el SEO de la tienda" } });
     await userEvent.click(screen.getByRole("button", { name: "Enviar tarea" }));
 
     await waitFor(() => expect(request).toHaveBeenCalledWith("POST", "/v1/orchestration-runs", expect.objectContaining({
@@ -202,7 +235,7 @@ describe("App", () => {
     await userEvent.click(screen.getByRole("button", { name: "Revisar aprobacion" }));
     expect(await screen.findByText(/El diff cambio despues/u)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirmar" })).toBeDisabled();
-    await userEvent.keyboard("{Escape}");
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(request).not.toHaveBeenCalledWith("POST", "/v1/workspaces/ws-1/approve", expect.anything());
   });
