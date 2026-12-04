@@ -10,18 +10,18 @@ dispositivo debe volver a conectar sus cuentas.
 
 ## Punto actual
 
-- Hito activo: 018 (pulido tipo Orca y modelos locales).
+- Hito activo: 019 (consentimiento de agentes CLI locales).
 - Estado: interfaz React y shell Tauri compilados y verificados en Linux.
 - Rama: `main`, siguiendo `origin/main`.
-- Ultimo punto verificado: `pnpm check`, 16 pruebas React, 14 pruebas Rust, build
+- Ultimo punto verificado: `pnpm check`, 17 pruebas React, 15 pruebas Rust, build
   web/release Tauri y arranque grafico controlado. La ventana dedicada abre un
   estudio tipo IDE con tiendas, plantillas, contexto del agente, compositor real
   e inspector local de archivos; la CLI clasica permanece disponible.
-- Tarea activa: diseñar el adaptador host para Codex, Claude Code y Agy CLI.
-- Siguiente accion exacta: definir deteccion, autenticacion, sesiones y aislamiento
-  para agentes CLI locales sin exponer secretos al backend Docker.
+- Tarea activa: sesiones persistentes para usar los agentes autorizados.
+- Siguiente accion exacta: implementar transporte PTY/ACP por workspace y conectar
+  Codex, Claude Code y Antigravity con la terminal del estudio Tiendanube.
 - Bloqueos: ninguno.
-- Ultimo commit funcional remoto: commit de cierre del hito 017 (consultar `git log`).
+- Ultimo commit funcional remoto: commit de cierre del hito 019 (consultar `git log`).
 
 ## Hoja de ruta
 
@@ -205,6 +205,17 @@ dispositivo debe volver a conectar sus cuentas.
 - [x] Pruebas React y build web del flujo nuevo.
 - [ ] Adaptadores de host para Codex, Claude Code y Agy.
 - [ ] Sesiones persistentes y workspaces aislados por agente.
+
+### 019 — Consentimiento de agentes CLI locales
+
+- [x] Detección host de Codex, Claude Code y Antigravity.
+- [x] Estado sanitizado de instalación, versión y autenticación.
+- [x] Consentimiento explícito antes de usar cada runtime.
+- [x] Login oficial dentro de una terminal local controlada.
+- [x] Cancelación de login y revocación de permiso sin cerrar la cuenta.
+- [x] Pruebas React y Rust de consentimiento y comandos permitidos.
+- [ ] Sesiones PTY/ACP persistentes para ejecutar conversaciones.
+- [ ] Integración de runtimes autorizados con agentes especializados.
 
 ## Decisiones vigentes
 

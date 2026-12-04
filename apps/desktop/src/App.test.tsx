@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import type { ApiClient } from "./lib/api";
+import type { LocalAgentClient } from "./lib/local-agents";
 import type { TiendanubeCliClient } from "./lib/tiendanube-cli";
 
 const responses: Record<string, unknown> = {
@@ -67,6 +68,20 @@ function mockCli() {
     stop: vi.fn<TiendanubeCliClient["stop"]>(async (sessionId) => ({ sessionId, action: "watch", running: false, exitCode: null, lines: [] }))
   };
   return { cli, start, prepareWorkspace };
+}
+
+function mockLocalAgents(): LocalAgentClient {
+  return {
+    statuses: vi.fn<LocalAgentClient["statuses"]>(async () => [
+      { kind: "codex", installed: true, version: "codex-cli 0.174.0", authenticated: false },
+      { kind: "claude", installed: true, version: "2.1.336", authenticated: true },
+      { kind: "antigravity", installed: true, version: "1.5.22", authenticated: true }
+    ]),
+    start: vi.fn<LocalAgentClient["start"]>(async (kind) => ({ sessionId: `agent-${kind}`, kind, running: true, exitCode: null, lines: ["Opening browser for authorization"] })),
+    poll: vi.fn<LocalAgentClient["poll"]>(async () => ({ sessionId: "agent-codex", kind: "codex", running: true, exitCode: null, lines: [] })),
+    input: vi.fn(async () => undefined),
+    stop: vi.fn<LocalAgentClient["stop"]>(async () => ({ sessionId: "agent-codex", kind: "codex", running: false, exitCode: null, lines: [] }))
+  };
 }
 
 async function openClassicCli() {
@@ -233,6 +248,24 @@ describe("App", () => {
       config: { prefix: "Revisor local" }
     }));
     expect(await screen.findByRole("status")).toHaveTextContent("Simulador local conectado y activo");
+  });
+
+  it("pide consentimiento antes de iniciar el login oficial de Codex", async () => {
+    const { api } = mockApi();
+    const localAgents = mockLocalAgents();
+    render(<App api={api} localAgents={localAgents} />);
+    await screen.findByRole("heading", { name: "Todo listo para trabajar" });
+    await userEvent.click(screen.getByRole("button", { name: "Conectar modelo de IA" }));
+    await waitFor(() => expect(localAgents.statuses).toHaveBeenCalled());
+
+    await userEvent.click(await screen.findByRole("button", { name: "Permitir y conectar Codex" }));
+    expect(screen.getByRole("alertdialog", { name: /Permitir que la aplicacion use Codex/u })).toBeInTheDocument();
+    expect(localAgents.start).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Permitir uso local" }));
+
+    await waitFor(() => expect(localAgents.start).toHaveBeenCalledWith("codex"));
+    expect(await screen.findByRole("log")).toHaveTextContent("Opening browser for authorization");
+    expect(window.localStorage.getItem("localAgent.permission.codex")).toBe("granted");
   });
 
   it("exige evidencia real del diff antes de habilitar Confirmar aprobacion", async () => {

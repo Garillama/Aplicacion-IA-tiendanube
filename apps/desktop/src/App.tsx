@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { loadDashboard, type ApiClient } from "./lib/api";
+import { nativeLocalAgents, type LocalAgentClient, type LocalAgentKind, type LocalAgentSession, type LocalAgentStatus } from "./lib/local-agents";
 import type { DashboardData, WorkspaceReview } from "./lib/types";
 import { TiendanubeLogo } from "./TiendanubeLogo";
 import {
@@ -23,6 +24,8 @@ const cliErrorMessages: Record<string, string> = {
   tiendanube_cli_unavailable: "No se pudo ejecutar Tiendanube CLI desde la ruta configurada."
 };
 const workspaceStorageKey = "tiendanube.workspaceRoot";
+const localAgentLabels: Record<LocalAgentKind, string> = { codex: "Codex", claude: "Claude Code", antigravity: "Antigravity" };
+const localAgentPermissionKey = (kind: LocalAgentKind) => `localAgent.permission.${kind}`;
 
 function readableCliError(error: unknown, fallback: string) {
   const code = error instanceof Error ? error.message : typeof error === "string" ? error : "";
@@ -87,7 +90,7 @@ function formatDate(value?: string | null) {
   return Number.isNaN(date.getTime()) ? "Sin fecha" : new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
-export function App({ api, cli = nativeTiendanubeCli, standalone }: { api: ApiClient; cli?: TiendanubeCliClient; standalone?: boolean }) {
+export function App({ api, cli = nativeTiendanubeCli, localAgents = nativeLocalAgents, standalone }: { api: ApiClient; cli?: TiendanubeCliClient; localAgents?: LocalAgentClient; standalone?: boolean }) {
   const standaloneView = standalone ?? (new URLSearchParams(window.location.search).get("view") === "tiendanube");
   const [view, setView] = useState<ViewId>("overview");
   const [data, setData] = useState<DashboardData>(initialData);
@@ -175,7 +178,7 @@ export function App({ api, cli = nativeTiendanubeCli, standalone }: { api: ApiCl
               {view === "overview" && <Overview data={data} activeRuns={activeRuns.length} pendingApprovals={pendingApprovals} selectedProject={selectedProject?.name} onNavigate={navigate} />}
               {view === "work" && <WorkView api={api} data={data} projectId={projectId} onCreated={(message) => { setNotice(message); void refresh(); }} />}
               {view === "projects" && <ProjectsView api={api} data={data} projectId={projectId} onSelect={setProjectId} cli={cli} />}
-              {view === "connections" && <ConnectionsView api={api} data={data} onChanged={() => void refresh()} />}
+              {view === "connections" && <ConnectionsView api={api} data={data} localAgents={localAgents} onChanged={() => void refresh()} />}
               {view === "agents" && <AgentsView data={data} onConfigure={() => navigate("connections")} />}
               {view === "reports" && <ReportsView data={data} />}
               {view === "recovery" && <RecoveryView data={data} />}
@@ -818,12 +821,12 @@ function TiendanubeAgentStudio({ api, data, cli, stores, themes, selectedAlias, 
   </div>;
 }
 
-function ConnectionsView({ api, data, onChanged }: { api: ApiClient; data: DashboardData; onChanged: () => void }) {
+function ConnectionsView({ api, data, localAgents, onChanged }: { api: ApiClient; data: DashboardData; localAgents: LocalAgentClient; onChanged: () => void }) {
   const definitions = useMemo(() => new Map(data.catalog.connectors.map((item) => [item.id, item])), [data.catalog.connectors]);
-  return <><PageHeading eyebrow="Credenciales por dispositivo" title="Conexiones" description="Cada cuenta se vuelve a conectar en un equipo nuevo; los secretos no se exportan." /><LocalModelsPanel api={api} data={data} onChanged={onChanged} /><section className="card-grid">{data.connections.map((connection) => { const definition = definitions.get(connection.provider); return <article className="entity-card" key={connection.id}><div className="entity-card__icon entity-card__icon--round">{connection.label.slice(0, 1).toUpperCase()}</div><div><h2>{connection.label}</h2><p>{definition?.name || connection.provider}</p><p>{connection.has_secrets ? "Credencial cifrada localmente" : "OAuth o reconexion pendiente"}</p></div><div className="entity-card__footer"><StatusPill status={connection.status} /><span>{definition?.auth || "local"}</span></div></article>; })}{!data.connections.length && <Empty>No hay servicios conectados. Los conectores disponibles apareceran aqui sin mostrar secretos.</Empty>}</section></>;
+  return <><PageHeading eyebrow="Credenciales por dispositivo" title="Conexiones" description="Cada cuenta se vuelve a conectar en un equipo nuevo; los secretos no se exportan." /><LocalModelsPanel api={api} data={data} localAgents={localAgents} onChanged={onChanged} /><section className="card-grid">{data.connections.map((connection) => { const definition = definitions.get(connection.provider); return <article className="entity-card" key={connection.id}><div className="entity-card__icon entity-card__icon--round">{connection.label.slice(0, 1).toUpperCase()}</div><div><h2>{connection.label}</h2><p>{definition?.name || connection.provider}</p><p>{connection.has_secrets ? "Credencial cifrada localmente" : "OAuth o reconexion pendiente"}</p></div><div className="entity-card__footer"><StatusPill status={connection.status} /><span>{definition?.auth || "local"}</span></div></article>; })}{!data.connections.length && <Empty>No hay servicios conectados. Los conectores disponibles apareceran aqui sin mostrar secretos.</Empty>}</section></>;
 }
 
-function LocalModelsPanel({ api, data, onChanged }: { api: ApiClient; data: DashboardData; onChanged: () => void }) {
+function LocalModelsPanel({ api, data, localAgents, onChanged }: { api: ApiClient; data: DashboardData; localAgents: LocalAgentClient; onChanged: () => void }) {
   const [provider, setProvider] = useState<"mock" | "openai">("mock");
   const [label, setLabel] = useState("");
   const [model, setModel] = useState("mock-local");
@@ -831,6 +834,70 @@ function LocalModelsPanel({ api, data, onChanged }: { api: ApiClient; data: Dash
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [agentStatuses, setAgentStatuses] = useState<LocalAgentStatus[]>([]);
+  const [agentsLoading, setAgentsLoading] = useState(true);
+  const [agentPermissions, setAgentPermissions] = useState<Record<LocalAgentKind, boolean>>({
+    codex: window.localStorage.getItem(localAgentPermissionKey("codex")) === "granted",
+    claude: window.localStorage.getItem(localAgentPermissionKey("claude")) === "granted",
+    antigravity: window.localStorage.getItem(localAgentPermissionKey("antigravity")) === "granted"
+  });
+  const [pendingAgent, setPendingAgent] = useState<LocalAgentKind | null>(null);
+  const [agentSession, setAgentSession] = useState<LocalAgentSession | null>(null);
+
+  const refreshAgentStatuses = useCallback(async () => {
+    setAgentsLoading(true);
+    try { setAgentStatuses(await localAgents.statuses()); }
+    catch { setAgentStatuses([]); }
+    finally { setAgentsLoading(false); }
+  }, [localAgents]);
+
+  useEffect(() => { void refreshAgentStatuses(); }, [refreshAgentStatuses]);
+
+  useEffect(() => {
+    if (!agentSession?.running) return;
+    const timer = window.setInterval(() => {
+      void localAgents.poll(agentSession.sessionId).then((next) => {
+        setAgentSession(next);
+        if (!next.running) void refreshAgentStatuses();
+      }).catch(() => setError("No se pudo leer la terminal de autenticacion"));
+    }, 600);
+    return () => window.clearInterval(timer);
+  }, [agentSession?.running, agentSession?.sessionId, localAgents, refreshAgentStatuses]);
+
+  const confirmAgentPermission = async () => {
+    if (!pendingAgent) return;
+    const kind = pendingAgent;
+    const status = agentStatuses.find((item) => item.kind === kind);
+    window.localStorage.setItem(localAgentPermissionKey(kind), "granted");
+    setAgentPermissions((current) => ({ ...current, [kind]: true }));
+    setPendingAgent(null); setError("");
+    if (status?.authenticated) {
+      setMessage(`${localAgentLabels[kind]} autorizado para nuevas sesiones locales.`);
+      return;
+    }
+    try {
+      setAgentSession(await localAgents.start(kind));
+      setMessage(`Autenticacion oficial de ${localAgentLabels[kind]} iniciada.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : `No se pudo iniciar ${localAgentLabels[kind]}`);
+    }
+  };
+
+  const revokeAgentPermission = (kind: LocalAgentKind) => {
+    window.localStorage.removeItem(localAgentPermissionKey(kind));
+    setAgentPermissions((current) => ({ ...current, [kind]: false }));
+    setMessage(`Permiso local de ${localAgentLabels[kind]} revocado. Su sesion oficial no se cerro.`);
+  };
+
+  const submitAgentInput = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!agentSession) return;
+    const form = event.currentTarget;
+    const value = String(new FormData(form).get("agentAuthInput") ?? "").trim();
+    if (!value) return;
+    try { await localAgents.input(agentSession.sessionId, value); form.reset(); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "No se pudo responder al login"); }
+  };
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -869,7 +936,24 @@ function LocalModelsPanel({ api, data, onChanged }: { api: ApiClient; data: Dash
 
   return <section className="panel local-models" aria-labelledby="local-models-title">
     <div className="panel__header"><div><span className="panel__eyebrow">Agentes de IA</span><h2 id="local-models-title">Modelos locales</h2></div><span>{data.profiles.length} configurado(s)</span></div>
-    <p className="local-models__intro">Los perfiles y secretos viven solo en este dispositivo. El simulador sirve para probar la orquestacion; OpenAI puede registrarse, pero su ejecutor real aun no esta habilitado.</p>
+    <p className="local-models__intro">Autoriza tus suscripciones locales mediante sus CLIs oficiales. La aplicacion no copia tokens: conserva solo tu permiso para iniciar nuevas sesiones en este dispositivo.</p>
+    <section className="agent-access" aria-labelledby="agent-access-title">
+      <div className="agent-access__heading"><div><span className="panel__eyebrow">Terminal local</span><h3 id="agent-access-title">Acceso de agentes</h3></div><button className="text-button" onClick={() => void refreshAgentStatuses()} disabled={agentsLoading}>{agentsLoading ? "Comprobando…" : "Comprobar CLIs"}</button></div>
+      <div className="agent-access__grid">{(["codex", "claude", "antigravity"] as LocalAgentKind[]).map((kind) => {
+        const status = agentStatuses.find((item) => item.kind === kind);
+        const permitted = agentPermissions[kind];
+        return <article className="agent-access-card" key={kind}>
+          <header><span aria-hidden="true">{kind === "codex" ? "⌘" : kind === "claude" ? "✦" : "△"}</span><div><strong>{localAgentLabels[kind]}</strong><small>{status?.version || (agentsLoading ? "Comprobando…" : "CLI no detectado")}</small></div></header>
+          <div className="agent-access-card__states"><StatusPill status={status?.authenticated ? "sesion iniciada" : status?.installed ? "requiere login" : "no instalado"} /><StatusPill status={permitted ? "permitido" : "sin permiso"} /></div>
+          {status?.installed ? permitted ? <div className="agent-access-card__actions">{!status.authenticated && <button className="text-button" aria-label={`Iniciar sesion en ${localAgentLabels[kind]}`} onClick={() => setPendingAgent(kind)}>Iniciar sesion</button>}<button className="text-button" aria-label={`Revocar permiso de ${localAgentLabels[kind]}`} onClick={() => revokeAgentPermission(kind)}>Revocar permiso</button></div> : <button className="button button--small" aria-label={`Permitir y conectar ${localAgentLabels[kind]}`} onClick={() => setPendingAgent(kind)}>Permitir y conectar</button> : <button className="button button--small" aria-label={`${localAgentLabels[kind]} no instalado`} disabled>CLI no instalado</button>}
+        </article>;
+      })}</div>
+    </section>
+    {agentSession && <section className="agent-auth-terminal" aria-label={`Terminal de autenticacion de ${localAgentLabels[agentSession.kind]}`}>
+      <header><strong>{localAgentLabels[agentSession.kind]} · login oficial</strong><span>{agentSession.running ? "en ejecucion" : agentSession.exitCode === 0 ? "completado" : "finalizado con error"}</span></header>
+      <pre role="log" aria-live="polite">{agentSession.lines.length ? agentSession.lines.join("\n") : "Iniciando autenticacion…"}</pre>
+      {agentSession.running ? <form onSubmit={(event) => void submitAgentInput(event)}><label htmlFor="agent-auth-input">Respuesta solicitada por el CLI</label><div><input id="agent-auth-input" name="agentAuthInput" autoComplete="off" maxLength={8_192} /><button className="button button--small">Enviar</button><button type="button" className="text-button" onClick={() => void localAgents.stop(agentSession.sessionId).then(setAgentSession)}>Cancelar login</button></div></form> : <button className="text-button" onClick={() => setAgentSession(null)}>Cerrar terminal</button>}
+    </section>}
     <div className="local-models__layout">
       <form className="local-model-form" onSubmit={(event) => void save(event)}>
         <label htmlFor="local-provider">Proveedor<select id="local-provider" value={provider} onChange={(event) => { const value = event.target.value as "mock" | "openai"; setProvider(value); setModel(value === "mock" ? "mock-local" : ""); }}><option value="mock">Simulador local</option><option value="openai">OpenAI</option></select></label>
@@ -882,6 +966,11 @@ function LocalModelsPanel({ api, data, onChanged }: { api: ApiClient; data: Dash
     </div>
     {message && <p className="form-success" role="status">{message}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
+    {pendingAgent && <div className="agent-permission-dialog" role="alertdialog" aria-modal="true" aria-labelledby="agent-permission-title" aria-describedby="agent-permission-description">
+      <strong id="agent-permission-title">¿Permitir que la aplicacion use {localAgentLabels[pendingAgent]}?</strong>
+      <p id="agent-permission-description">Se ejecutara exclusivamente el CLI oficial instalado en este equipo. La cuenta y sus credenciales permanecen en el almacen nativo del proveedor. Este permiso no autoriza publicar tiendas ni aprobar comandos futuros del agente.</p>
+      <div><button className="text-button" onClick={() => setPendingAgent(null)}>Cancelar</button><button className="button button--small" onClick={() => void confirmAgentPermission()}>Permitir uso local</button></div>
+    </div>}
   </section>;
 }
 

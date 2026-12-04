@@ -12,7 +12,7 @@ use std::{
         Arc, Mutex,
     },
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{
     AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -52,6 +52,33 @@ enum TiendanubeCliAction {
     Pull,
     Fork,
     Watch,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum LocalAgentKind {
+    Codex,
+    Claude,
+    Antigravity,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalAgentStatus {
+    kind: LocalAgentKind,
+    installed: bool,
+    version: Option<String>,
+    authenticated: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalAgentSession {
+    session_id: String,
+    kind: LocalAgentKind,
+    running: bool,
+    exit_code: Option<i32>,
+    lines: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -138,12 +165,37 @@ struct CliSessionEntry {
     lines: Arc<Mutex<Vec<String>>>,
 }
 
+struct LocalAgentSessionEntry {
+    kind: LocalAgentKind,
+    child: Child,
+    stdin: Option<ChildStdin>,
+    lines: Arc<Mutex<Vec<String>>>,
+}
+
 #[derive(Default)]
 struct TiendanubeCliState {
     sessions: Mutex<HashMap<String, CliSessionEntry>>,
 }
 
+#[derive(Default)]
+struct LocalAgentState {
+    sessions: Mutex<HashMap<String, LocalAgentSessionEntry>>,
+}
+
 impl Drop for TiendanubeCliState {
+    fn drop(&mut self) {
+        if let Ok(mut sessions) = self.sessions.lock() {
+            for entry in sessions.values_mut() {
+                if entry.child.try_wait().ok().flatten().is_none() {
+                    let _ = entry.child.kill();
+                    let _ = entry.child.wait();
+                }
+            }
+        }
+    }
+}
+
+impl Drop for LocalAgentState {
     fn drop(&mut self) {
         if let Ok(mut sessions) = self.sessions.lock() {
             for entry in sessions.values_mut() {
@@ -429,6 +481,154 @@ fn cli_command(binary: &Path) -> Command {
         }
     }
     command
+}
+
+fn command_output_with_timeout(
+    command: &mut Command,
+    timeout: Duration,
+) -> Result<(bool, Vec<u8>, Vec<u8>), String> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| "local_agent_command_unavailable")?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or("local_agent_output_unavailable")?;
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or("local_agent_output_unavailable")?;
+    let stdout_reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        bytes
+    });
+    let stderr_reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stderr.read_to_end(&mut bytes);
+        bytes
+    });
+    let started = Instant::now();
+    let success = loop {
+        if let Some(status) = child
+            .try_wait()
+            .map_err(|_| "local_agent_status_unavailable")?
+        {
+            break status.success();
+        }
+        if started.elapsed() >= timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            break false;
+        }
+        thread::sleep(Duration::from_millis(25));
+    };
+    let stdout = stdout_reader.join().unwrap_or_default();
+    let stderr = stderr_reader.join().unwrap_or_default();
+    Ok((success, stdout, stderr))
+}
+
+fn local_agent_binary_name(kind: LocalAgentKind) -> &'static str {
+    match kind {
+        LocalAgentKind::Codex => "codex",
+        LocalAgentKind::Claude => "claude",
+        LocalAgentKind::Antigravity => "agy",
+    }
+}
+
+fn resolve_local_agent_binary(kind: LocalAgentKind) -> Option<PathBuf> {
+    let name = local_agent_binary_name(kind);
+    let mut directories = std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|value| std::env::split_paths(&value).collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    if let Some(user_home) = std::env::var_os("HOME") {
+        directories.push(PathBuf::from(user_home).join(".local/bin"));
+    }
+    directories
+        .into_iter()
+        .map(|directory| directory.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+fn local_agent_auth_arguments(kind: LocalAgentKind) -> &'static [&'static str] {
+    match kind {
+        LocalAgentKind::Codex => &["login", "--device-auth"],
+        LocalAgentKind::Claude => &["auth", "login"],
+        LocalAgentKind::Antigravity => &["acp", "--login"],
+    }
+}
+
+fn local_agent_status_arguments(kind: LocalAgentKind) -> &'static [&'static str] {
+    match kind {
+        LocalAgentKind::Codex => &["login", "status"],
+        LocalAgentKind::Claude => &["auth", "status"],
+        LocalAgentKind::Antigravity => &["models"],
+    }
+}
+
+fn local_agent_status_blocking(kind: LocalAgentKind) -> LocalAgentStatus {
+    let Some(binary) = resolve_local_agent_binary(kind) else {
+        return LocalAgentStatus {
+            kind,
+            installed: false,
+            version: None,
+            authenticated: false,
+        };
+    };
+    let version = command_output_with_timeout(
+        Command::new(&binary).arg("--version").env("NO_COLOR", "1"),
+        Duration::from_secs(3),
+    )
+    .ok()
+    .filter(|output| output.0)
+    .map(|output| {
+        let text = if output.1.is_empty() {
+            &output.2
+        } else {
+            &output.1
+        };
+        strip_ansi(&String::from_utf8_lossy(text)).trim().to_owned()
+    })
+    .filter(|value| !value.is_empty());
+    let status = command_output_with_timeout(
+        Command::new(&binary)
+            .args(local_agent_status_arguments(kind))
+            .env("NO_COLOR", "1"),
+        Duration::from_secs(8),
+    );
+    let authenticated = match (kind, status) {
+        (LocalAgentKind::Claude, Ok((true, stdout, _))) => serde_json::from_slice::<Value>(&stdout)
+            .ok()
+            .and_then(|value| value.get("loggedIn").and_then(Value::as_bool))
+            .unwrap_or(false),
+        (_, Ok((success, _, _))) => success,
+        _ => false,
+    };
+    LocalAgentStatus {
+        kind,
+        installed: true,
+        version,
+        authenticated,
+    }
+}
+
+#[tauri::command]
+async fn local_agent_statuses() -> Vec<LocalAgentStatus> {
+    tauri::async_runtime::spawn_blocking(|| {
+        [
+            LocalAgentKind::Codex,
+            LocalAgentKind::Claude,
+            LocalAgentKind::Antigravity,
+        ]
+        .into_iter()
+        .map(local_agent_status_blocking)
+        .collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 fn login_arguments(multi_store: bool) -> Vec<String> {
@@ -915,6 +1115,143 @@ fn tiendanube_cli_stop(
     session_snapshot(&session_id, entry)
 }
 
+fn local_agent_session_snapshot(
+    session_id: &str,
+    entry: &mut LocalAgentSessionEntry,
+) -> Result<LocalAgentSession, String> {
+    let status = entry
+        .child
+        .try_wait()
+        .map_err(|_| "local_agent_status_unavailable")?;
+    let lines = entry
+        .lines
+        .lock()
+        .map_err(|_| "local_agent_output_unavailable")?
+        .clone();
+    Ok(LocalAgentSession {
+        session_id: session_id.to_owned(),
+        kind: entry.kind,
+        running: status.is_none(),
+        exit_code: status.and_then(|value| value.code()),
+        lines,
+    })
+}
+
+#[tauri::command]
+fn local_agent_auth_start(
+    kind: LocalAgentKind,
+    state: State<'_, LocalAgentState>,
+) -> Result<LocalAgentSession, String> {
+    let binary = resolve_local_agent_binary(kind).ok_or("local_agent_not_installed")?;
+    let config = load_local_config()?;
+    if !config.projects_host_root.exists() {
+        fs::create_dir_all(&config.projects_host_root)
+            .map_err(|_| "projects_root_create_failed")?;
+    }
+    let mut sessions = state
+        .sessions
+        .lock()
+        .map_err(|_| "local_agent_state_unavailable")?;
+    sessions.retain(|_, entry| entry.child.try_wait().ok().flatten().is_none());
+    if sessions.len() >= 3 {
+        return Err("local_agent_session_limit".into());
+    }
+    let mut child = Command::new(binary)
+        .args(local_agent_auth_arguments(kind))
+        .current_dir(&config.projects_host_root)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| "local_agent_start_failed")?;
+    let stdin = child.stdin.take();
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    if let Some(stdout) = child.stdout.take() {
+        capture_stream(stdout, Arc::clone(&lines));
+    }
+    if let Some(stderr) = child.stderr.take() {
+        capture_stream(stderr, Arc::clone(&lines));
+    }
+    let session_id = format!("agent-{}", new_session_id());
+    sessions.insert(
+        session_id.clone(),
+        LocalAgentSessionEntry {
+            kind,
+            child,
+            stdin,
+            lines,
+        },
+    );
+    let entry = sessions
+        .get_mut(&session_id)
+        .ok_or("local_agent_session_missing")?;
+    local_agent_session_snapshot(&session_id, entry)
+}
+
+#[tauri::command]
+fn local_agent_auth_poll(
+    session_id: String,
+    state: State<'_, LocalAgentState>,
+) -> Result<LocalAgentSession, String> {
+    let mut sessions = state
+        .sessions
+        .lock()
+        .map_err(|_| "local_agent_state_unavailable")?;
+    let entry = sessions
+        .get_mut(&session_id)
+        .ok_or("local_agent_session_not_found")?;
+    local_agent_session_snapshot(&session_id, entry)
+}
+
+#[tauri::command]
+fn local_agent_auth_input(
+    session_id: String,
+    value: String,
+    state: State<'_, LocalAgentState>,
+) -> Result<(), String> {
+    validate_cli_input(&value)?;
+    let mut sessions = state
+        .sessions
+        .lock()
+        .map_err(|_| "local_agent_state_unavailable")?;
+    let entry = sessions
+        .get_mut(&session_id)
+        .ok_or("local_agent_session_not_found")?;
+    let stdin = entry
+        .stdin
+        .as_mut()
+        .ok_or("local_agent_input_unavailable")?;
+    stdin
+        .write_all(&cli_input_bytes(&value))
+        .and_then(|_| stdin.flush())
+        .map_err(|_| "local_agent_input_failed".into())
+}
+
+#[tauri::command]
+fn local_agent_auth_stop(
+    session_id: String,
+    state: State<'_, LocalAgentState>,
+) -> Result<LocalAgentSession, String> {
+    let mut sessions = state
+        .sessions
+        .lock()
+        .map_err(|_| "local_agent_state_unavailable")?;
+    let entry = sessions
+        .get_mut(&session_id)
+        .ok_or("local_agent_session_not_found")?;
+    if entry
+        .child
+        .try_wait()
+        .map_err(|_| "local_agent_status_unavailable")?
+        .is_none()
+    {
+        entry.child.kill().map_err(|_| "local_agent_stop_failed")?;
+        entry.child.wait().map_err(|_| "local_agent_stop_failed")?;
+    }
+    local_agent_session_snapshot(&session_id, entry)
+}
+
 #[tauri::command]
 async fn api_request(request: ApiRequest) -> Result<ApiResponse, String> {
     validate_path(&request.path)?;
@@ -974,8 +1311,14 @@ async fn api_request(request: ApiRequest) -> Result<ApiResponse, String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(TiendanubeCliState::default())
+        .manage(LocalAgentState::default())
         .invoke_handler(tauri::generate_handler![
             api_request,
+            local_agent_statuses,
+            local_agent_auth_start,
+            local_agent_auth_poll,
+            local_agent_auth_input,
+            local_agent_auth_stop,
             tiendanube_cli_status,
             tiendanube_cli_stores,
             tiendanube_cli_themes,
@@ -1176,5 +1519,21 @@ mod tests {
         for name in ["templates", "header.tpl", "config", "theme.json"] {
             assert!(!is_private_workspace_entry(name), "{name} debe mostrarse");
         }
+    }
+
+    #[test]
+    fn uses_official_local_agent_auth_commands() {
+        assert_eq!(
+            local_agent_auth_arguments(LocalAgentKind::Codex),
+            ["login", "--device-auth"]
+        );
+        assert_eq!(
+            local_agent_auth_arguments(LocalAgentKind::Claude),
+            ["auth", "login"]
+        );
+        assert_eq!(
+            local_agent_auth_arguments(LocalAgentKind::Antigravity),
+            ["acp", "--login"]
+        );
     }
 }
